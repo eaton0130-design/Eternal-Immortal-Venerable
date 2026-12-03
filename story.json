@@ -145,6 +145,22 @@
     {
       "text": "同時每個境界又分為初期、中期、後期三個小境界。",
       "voice": "sounds/voice/01_34.wav"
+    },
+    {
+      "text": "而妖魔的境界就比較沒有分得那麼詳細，",
+      "voice": "sounds/voice/"
+    },
+    {
+      "text": "妖魔分為低階、中階、高階、魔王四大境界。",
+      "voice": "sounds/voice/"
+    },
+    {
+      "text": "低階妖魔對應人族的練氣到化龍，",
+      "voice": "sounds/voice/"
+    },
+    {
+      "text": "中階妖魔對應人族的四象到五行，",
+      "voice": "sounds/voice/"
     }
   ]
 }
