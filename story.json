@@ -116,35 +116,35 @@
   "第二段": [
     {
       "text": "葉凌天伸手按在牢籠之上，",
-      "voice": "sounds/voice/01_27.wav"
+      "voice": "sounds/voice/02_1.wav"
     },
     {
       "text": "瞬間妖怪虛影消失，",
-      "voice": "sounds/voice/01_28.wav"
+      "voice": "sounds/voice/02_2.wav"
     },
     {
       "text": "在葉凌天手中憑空出現一道白光",
-      "voice": "sounds/voice/01_29.wav"
+      "voice": "sounds/voice/02_3.wav"
     },
     {
       "text": "白光上顯出一條繩索，",
-      "voice": "sounds/voice/01_30.wav"
+      "voice": "sounds/voice/02_4.wav"
     },
     {
       "text": "繩索上寫著大大的三個字「捆妖鎖」。",
-      "voice": "sounds/voice/01_31.wav"
+      "voice": "sounds/voice/02_5.wav"
     },
     {
       "text": "白光上冒出說明文字：「此繩索可以捆住低階妖魔，中階妖魔也可勉強捆住一時。」",
-      "voice": "sounds/voice/01_32.wav"
+      "voice": "sounds/voice/02_6.wav"
     },
     {
       "text": "人類修士的境界分為練氣、開脈、化龍、四象、五行、法身、問道、天元、通玄九大境界，",
-      "voice": "sounds/voice/01_33.wav"
+      "voice": "sounds/voice/02_7.wav"
     },
     {
       "text": "同時每個境界又分為初期、中期、後期三個小境界。",
-      "voice": "sounds/voice/01_34.wav"
+      "voice": "sounds/voice/02_8.wav"
     },
     {
       "text": "而妖魔的境界就比較沒有分得那麼詳細，",
@@ -161,6 +161,42 @@
     {
       "text": "中階妖魔對應人族的四象到五行，",
       "voice": "sounds/voice/"
+    },
+    {
+      "text": "高階妖魔對應人族的法身到天元，",
+      "voice": "sounds/voice"
+    },
+    {
+      "text": "魔王對應人族的通玄。",
+      "voice": "sounds/voice"
+    },
+    {
+      "text": "葉凌天此時是開脈境界，",
+      "voice": "sounds/voice"
+    },
+    {
+      "text": "他進入常恆劍宗已經有兩年了，",
+      "voice": "sounds/voice"
+    },
+    {
+      "text": "能在兩年內達到開脈境界，",
+      "voice": "sounds/voice"
+    },
+    {
+      "text": "可見他的修仙天賦有多恐怖。",
+      "voice": "sounds/voice"
+    },
+    {
+      "text": "主線任務：回到常恆劍宗後，請在地圖上隨意探索，找到木屋觸發劇情",
+      "voice": "sounds/voice"
+    },
+    {
+      "teleport": {
+        "map": "常恆劍宗",
+        "x": 2,
+        "y": 2,
+        "announcement": "白光一閃，你回到了常恆劍宗。"
+      }
     }
   ]
 }
