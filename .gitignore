@@ -3,6 +3,12 @@ bin/
 obj/
 publish/
 
+# 執行時產生的存檔與設定
+save.json
+save.bak.json
+settings.json
+*.tmp
+
 # Visual Studio / VS Code 暫存檔
 .vs/
 .vscode/

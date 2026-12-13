@@ -5,6 +5,8 @@
       "width": 20,
       "height": 15,
       "start": { "x": 2, "y": 2 },
+      "footstep": "sounds/footstep01.ogg",
+      "music": "music/music_1.mp3",
       "walls": [
         { "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 2, "y": 0 }, { "x": 3, "y": 0 },
         { "x": 4, "y": 0 }, { "x": 5, "y": 0 }, { "x": 6, "y": 0 }, { "x": 7, "y": 0 },
@@ -38,13 +40,27 @@
           "description": "通往凌虛峰的山道入口。沿著石階而上，便是葉凌天平日修行與居住的地方。"
         }
       ],
-      "events": []
+      "events": [
+        {
+          "x": 16,
+          "y": 2,
+          "hint": "凌虛峰入口",
+          "teleport": {
+            "map": "凌虛峰",
+            "x": 5,
+            "y": 8,
+            "announcement": "你踏上石階，沿著山道緩緩而上，來到了凌虛峰。腳邊就是下山山道，按 Enter 可以下山。"
+          }
+        }
+      ]
     },
     {
       "name": "凌虛峰",
       "width": 10,
       "height": 10,
       "start": { "x": 5, "y": 8 },
+      "footstep": "sounds/footstep01.ogg",
+      "music": "music/music_1.mp3",
       "walls": [
         { "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 2, "y": 0 }, { "x": 3, "y": 0 },
         { "x": 4, "y": 0 }, { "x": 5, "y": 0 }, { "x": 6, "y": 0 }, { "x": 7, "y": 0 },
@@ -67,15 +83,34 @@
           "y": 3,
           "name": "葉凌天的木屋",
           "description": "一張床、一張椅子、一張桌子，桌上擺著一把劍。"
+        },
+        {
+          "x": 5,
+          "y": 8,
+          "name": "下山山道",
+          "description": "往南的石階通往山腳。按 Enter 可以下山，回到常恆劍宗。"
         }
       ],
-      "events": []
+      "events": [
+        {
+          "x": 5,
+          "y": 8,
+          "hint": "下山山道",
+          "teleport": {
+            "map": "常恆劍宗",
+            "x": 16,
+            "y": 2,
+            "announcement": "你沿著石階緩步下山，回到了常恆劍宗的山道入口。"
+          }
+        }
+      ]
     },
     {
       "name": "神秘空間",
       "width": 5,
       "height": 5,
       "start": { "x": 2, "y": 2 },
+      "footstep": "sounds/footstep02.ogg",
       "walls": [
         { "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 2, "y": 0 }, { "x": 3, "y": 0 }, { "x": 4, "y": 0 },
         { "x": 0, "y": 1 }, { "x": 4, "y": 1 },

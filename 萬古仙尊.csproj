@@ -24,14 +24,19 @@
     <None Update="nvdaControllerClient64.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <!-- 角色配音與未來音效檔：跟著 story.json 一起進輸出目錄 -->
-    <None Update="sounds\**\*.wav;sounds\**\*.mp3">
+    <!-- 角色配音與未來音效檔（含 ogg 腳步聲）：跟著 story.json 一起進輸出目錄 -->
+    <None Update="sounds\**\*.wav;sounds\**\*.mp3;sounds\**\*.ogg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 背景音樂：資料夾整個複製到輸出目錄，MP3 與未來可能加入的格式都能吃 -->
+    <None Update="music\**\*.mp3;music\**\*.wav;music\**\*.ogg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="NAudio" Version="3.3.0" />
+    <PackageReference Include="NAudio.Vorbis" Version="3.0.0" />
   </ItemGroup>
 
 </Project>

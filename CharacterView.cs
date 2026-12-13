@@ -105,12 +105,14 @@ namespace AccessibleGridGame
                 fieldButtons[focusedIndex].Focus();
                 Highlight();
                 UpdateHint();
+                UiSounds.Choice();
                 ScreenReader.Speak(fieldLines[focusedIndex]);
             }
             else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Escape)
             {
                 e.Handled = true;
                 e.SuppressKeyPress = true;
+                UiSounds.Close();
                 ScreenReader.Speak("返回選單。");
                 BackRequested?.Invoke();
             }

@@ -10,10 +10,13 @@ namespace AccessibleGridGame
     /// </summary>
     public class MenuView : UserControl
     {
-        private readonly Button btnStart;
-        private readonly Button btnExit;
+        private readonly Button[] menuButtons;
+        private readonly Button btnSettings;
+        private int selectedIndex;
 
-        public event Action? StartRequested;
+        public event Action? ContinueRequested;
+        public event Action? NewGameRequested;
+        public event Action? SettingsRequested;
         public event Action? ExitRequested;
 
         public MenuView()
@@ -27,40 +30,88 @@ namespace AccessibleGridGame
             lblTitle.AutoSize = true;
             lblTitle.TabIndex = 0;
 
-            btnStart = new Button();
-            btnStart.Text = "開始遊戲(&S)";
-            btnStart.Location = new Point(80, 85);
-            btnStart.Size = new Size(180, 42);
-            btnStart.Font = new Font("微軟正黑體", 12);
-            btnStart.TabIndex = 1;
-            btnStart.AccessibleName = "開始遊戲";
-            btnStart.AccessibleDescription = "按下 Enter 開始播放第一段劇情";
-            btnStart.GotFocus += BtnStart_GotFocus;
-            btnStart.Click += (s, e) => StartRequested?.Invoke();
-
-            btnExit = new Button();
-            btnExit.Text = "結束遊戲(&Q)";
-            btnExit.Location = new Point(80, 145);
-            btnExit.Size = new Size(180, 42);
-            btnExit.Font = new Font("微軟正黑體", 12);
-            btnExit.TabIndex = 2;
-            btnExit.AccessibleName = "結束遊戲";
-            btnExit.AccessibleDescription = "按下 Enter 關閉並離開遊戲";
-            btnExit.GotFocus += BtnExit_GotFocus;
-            btnExit.Click += (s, e) =>
+            string[] labels = { "繼續遊戲(&C)", "新遊戲(&N)", "設定(&O)", "結束遊戲(&Q)" };
+            string[] accessibleNames = { "繼續遊戲", "新遊戲", "設定", "結束遊戲" };
+            string[] descriptions =
             {
-                ScreenReader.Speak("結束遊戲。");
-                ExitRequested?.Invoke();
+                "按下 Enter 讀取上次的存檔進度",
+                "按下 Enter 重新開始遊戲；已有存檔時會先自動備份舊進度",
+                "按下 Enter 開啟設定選單",
+                "按下 Enter 關閉並離開遊戲"
             };
 
-            this.Controls.Add(lblTitle);
-            this.Controls.Add(btnStart);
-            this.Controls.Add(btnExit);
+            menuButtons = new Button[labels.Length];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int index = i;
+                Button btn = new Button();
+                btn.Text = labels[i];
+                btn.Location = new Point(80, 78 + i * 50);
+                btn.Size = new Size(180, 42);
+                btn.Font = new Font("微軟正黑體", 12);
+                btn.TabIndex = i + 1;
+                btn.AccessibleName = accessibleNames[i];
+                btn.AccessibleDescription = descriptions[i];
+                btn.GotFocus += (_, _) =>
+                {
+                    selectedIndex = index;
+                    ScreenReader.Speak($"{accessibleNames[index]}。{descriptions[index]}");
+                };
+
+                menuButtons[i] = btn;
+                this.Controls.Add(btn);
+            }
+
+            btnSettings = menuButtons[2];
+
+            // 繼續遊戲：沒有存檔時直接給玩家明確提示，不要讓他對著空氣按 Enter。
+            menuButtons[0].Click += (_, _) =>
+            {
+                if (!SaveGame.Exists)
+                {
+                    UiSounds.Choice();
+                    ScreenReader.Speak("目前沒有存檔。請選擇新遊戲開始冒險。");
+                    return;
+                }
+
+                UiSounds.Configure();
+                ContinueRequested?.Invoke();
+            };
+
+            // 新遊戲：舊存檔會由主 Form 自動備份後再重新開始。
+            menuButtons[1].Click += (_, _) =>
+            {
+                UiSounds.Configure();
+                NewGameRequested?.Invoke();
+            };
+
+            btnSettings.Click += (_, _) =>
+            {
+                UiSounds.Configure();
+                SettingsRequested?.Invoke();
+            };
+            menuButtons[3].Click += async (_, _) =>
+            {
+                UiSounds.Configure();
+                ScreenReader.Speak("結束遊戲。");
+                // 留一點時間讓確認音效被聽見，再真的關閉程式。
+                await Task.Delay(250);
+                ExitRequested?.Invoke();
+            };
         }
 
-        public void FocusStart()
+        /// <summary>主選單回到最前面：有存檔就停在「繼續遊戲」，沒有就停在「新遊戲」。</summary>
+        public void FocusDefault()
         {
-            btnStart.Focus();
+            selectedIndex = SaveGame.Exists ? 0 : 1;
+            menuButtons[selectedIndex].Focus();
+        }
+
+        /// <summary>從設定畫面返回時，把焦點停在「設定」，玩家比較不會迷路。</summary>
+        public void FocusSettings()
+        {
+            selectedIndex = 2;
+            btnSettings.Focus();
         }
 
         /// <summary>由唯一的 Form 統一轉送鍵盤事件。</summary>
@@ -71,21 +122,13 @@ namespace AccessibleGridGame
                 return;
             }
 
-            // 只有兩個按鈕，上下鍵互換即可；Enter 留給按鈕自己觸發 Click。
+            // 四顆按鈕循環移動；Enter 留給按鈕自己觸發 Click。
             e.Handled = true;
             e.SuppressKeyPress = true;
-            Button target = btnStart.Focused ? btnExit : btnStart;
-            target.Focus();
-        }
-
-        private void BtnStart_GotFocus(object? sender, EventArgs e)
-        {
-            ScreenReader.Speak("開始遊戲。按下 Enter 開始播放第一段劇情");
-        }
-
-        private void BtnExit_GotFocus(object? sender, EventArgs e)
-        {
-            ScreenReader.Speak("結束遊戲。按下 Enter 關閉並離開遊戲");
+            int delta = e.KeyCode == Keys.Up ? -1 : 1;
+            selectedIndex = (selectedIndex + delta + menuButtons.Length) % menuButtons.Length;
+            menuButtons[selectedIndex].Focus();
+            UiSounds.Choice();
         }
     }
 
@@ -95,11 +138,16 @@ namespace AccessibleGridGame
     /// </summary>
     public class MainMenuForm : Form
     {
+        // 主選單的音樂走「氣氛底噪」路線，比地圖的 20% 再低一點，避免和 NVDA 導航互相蓋台。
+        private const string MainMenuMusicPath = "music/main menu.mp3";
+        private const float MainMenuMusicVolume = 0.15f;
+
         private readonly MenuView menuView;
         private readonly StoryView storyView;
         private readonly MapView mapView;
         private readonly GameMenuView gameMenuView;
         private readonly CharacterView characterView;
+        private readonly SettingsView settingsView;
         private readonly List<UserControl> allViews;
         private UserControl? currentView;
 
@@ -109,31 +157,42 @@ namespace AccessibleGridGame
         public MainMenuForm()
         {
             this.Text = "八荒大陸";
-            this.Size = new Size(560, 300);
+            this.Size = new Size(560, 360);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.KeyPreview = true;
             this.KeyDown += MainForm_KeyDown;
+            this.FormClosing += MainForm_FormClosing;
 
             menuView = new MenuView();
             storyView = new StoryView();
             mapView = new MapView();
             gameMenuView = new GameMenuView();
             characterView = new CharacterView();
+            settingsView = new SettingsView();
 
-            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView };
+            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, settingsView };
 
-            menuView.StartRequested += () => StartStory("第一段", false);
+            menuView.ContinueRequested += ContinueGame;
+            menuView.NewGameRequested += StartNewGame;
+            menuView.SettingsRequested += ShowSettings;
             menuView.ExitRequested += () => Application.Exit();
 
             storyView.Completed += OnStoryCompleted;
 
-            mapView.ExitRequested += ShowMenu;
+            mapView.ExitRequested += () =>
+            {
+                SaveProgress();
+                ShowMenu();
+            };
             mapView.StoryRequested += chapter => StartStory(chapter, true);
             mapView.MenuRequested += ShowGameMenu;
+            mapView.ProgressChanged += SaveProgress;
 
             gameMenuView.ItemSelected += OnGameMenuItemSelected;
+            gameMenuView.SaveRequested += SaveFromGameMenu;
             gameMenuView.BackRequested += ReturnToMap;
             characterView.BackRequested += ShowGameMenu;
+            settingsView.BackRequested += ReturnFromSettings;
 
             foreach (UserControl view in allViews)
             {
@@ -168,6 +227,10 @@ namespace AccessibleGridGame
             {
                 characterView.HandleKey(e);
             }
+            else if (currentView == settingsView)
+            {
+                settingsView.HandleKey(e);
+            }
         }
 
         private void SwitchTo(UserControl view)
@@ -183,12 +246,16 @@ namespace AccessibleGridGame
 
         private void ShowMenu()
         {
+            // 回到主選單就換上主選單的曲目；同一首還在播時不會從頭來過。
+            BackgroundMusic.Play(MainMenuMusicPath, MainMenuMusicVolume);
             SwitchTo(menuView);
-            menuView.FocusStart();
+            menuView.FocusDefault();
         }
 
         private void StartStory(string chapter, bool returnToMap)
         {
+            // 進劇情先關掉地圖音樂；第一段會由 StoryView 自己接開場音樂。
+            BackgroundMusic.Stop();
             storyReturnToMap = returnToMap;
             SwitchTo(storyView);
             storyView.Play(chapter);
@@ -213,12 +280,110 @@ namespace AccessibleGridGame
             {
                 ShowMenu();
             }
+
+            // 章節播放完畢，順手把「已看過的章節」寫進存檔。
+            SaveProgress();
         }
 
         private void ShowGameMenu()
         {
             SwitchTo(gameMenuView);
             gameMenuView.FocusFirst();
+        }
+
+        private void ShowSettings()
+        {
+            SwitchTo(settingsView);
+            settingsView.Activate();
+        }
+
+        private void ReturnFromSettings()
+        {
+            // 設定畫面不會停音樂，這裡再喊一次只是保險；同一首還在播時直接略過，不會重播。
+            BackgroundMusic.Play(MainMenuMusicPath, MainMenuMusicVolume);
+            SwitchTo(menuView);
+            menuView.FocusSettings();
+        }
+
+        /// <summary>讀取存檔並直接回到上次的位置；存檔失效時留在主選單，不讓玩家卡在空白地圖。</summary>
+        private void ContinueGame()
+        {
+            if (!SaveGame.TryLoad(out SaveData? data, out bool corrupt) || data == null)
+            {
+                ScreenReader.Speak(corrupt
+                    ? "存檔已損壞，無法讀取。請選擇新遊戲重新開始。"
+                    : "目前沒有可繼續的存檔。");
+                return;
+            }
+
+            GameMap? target = TeleportEngine.FindMap(data.Map);
+            if (target == null || !TeleportEngine.IsValidDestination(target, data.X, data.Y))
+            {
+                ScreenReader.Speak($"存檔指向的地圖或座標已失效：{data.Map}，X {data.X}，Y {data.Y}。請選擇新遊戲。");
+                return;
+            }
+
+            StoryView.RestorePlayedChapters(data.PlayedChapters);
+            mapView.EnterMap(data.Map, data.X, data.Y, "讀取存檔。");
+            SwitchTo(mapView);
+            mapView.Activate();
+        }
+
+        /// <summary>新遊戲：舊存檔先備份成 save.bak.json，再清空章節記錄重新開始。</summary>
+        private void StartNewGame()
+        {
+            if (SaveGame.Exists && !SaveGame.Backup())
+            {
+                // 備份失敗就別刪舊檔，避免「新遊戲」變成「進度火葬場」。
+                ScreenReader.Speak("舊存檔備份失敗，為避免進度遺失，已取消新遊戲。");
+                return;
+            }
+
+            SaveGame.Delete();
+            StoryView.ResetPlayedChapters();
+            mapView.ResetProgress();
+            StartStory("第一段", false);
+        }
+
+        /// <summary>F1 選單的手動存檔：存完留在選單裡，讓玩家自己按 Esc 回去。</summary>
+        private void SaveFromGameMenu()
+        {
+            if (!mapView.HasActiveMap)
+            {
+                gameMenuView.ShowNotice("目前沒有地圖進度可以儲存。");
+                return;
+            }
+
+            bool ok = SaveGame.Save(
+                mapView.CurrentMapName,
+                mapView.PlayerX,
+                mapView.PlayerY,
+                StoryView.PlayedChapterNames);
+
+            gameMenuView.ShowNotice(ok
+                ? "進度已儲存。"
+                : "存檔失敗，請確認遊戲資料夾可以寫入。");
+        }
+
+        /// <summary>自動存檔：移動、傳送、章節結束、關閉遊戲時都會呼叫；失敗時安靜吞掉。</summary>
+        private void SaveProgress()
+        {
+            if (!mapView.HasActiveMap)
+            {
+                return;
+            }
+
+            SaveGame.Save(
+                mapView.CurrentMapName,
+                mapView.PlayerX,
+                mapView.PlayerY,
+                StoryView.PlayedChapterNames);
+        }
+
+        private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+        {
+            SaveProgress();
+            BackgroundMusic.Stop();
         }
 
         private void OnGameMenuItemSelected(int index)
@@ -251,12 +416,15 @@ namespace AccessibleGridGame
             Application.SetCompatibleTextRenderingDefault(false);
 
             ScreenReader.Initialize();
+            GameSettings.Load();
             try
             {
                 Application.Run(new MainMenuForm());
             }
             finally
             {
+                BackgroundMusic.Shutdown();
+                UiSounds.Shutdown();
                 ScreenReader.Shutdown();
             }
         }

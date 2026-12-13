@@ -16,6 +16,13 @@ namespace AccessibleGridGame
         public List<MapPoint> Walls { get; set; } = new List<MapPoint>();
         public List<MapLocation> Locations { get; set; } = new List<MapLocation>();
         public List<MapEvent> Events { get; set; } = new List<MapEvent>();
+
+        // 每張地圖可指定自己的腳步聲（例如 "sounds/footstep02.ogg"）；
+        // 留空表示這張地圖沒有腳步聲，之後想加再補即可。
+        public string? Footstep { get; set; }
+
+        // 每張地圖可指定自己的背景音樂；留空表示這張地圖安靜無聲。
+        public string? Music { get; set; }
     }
 
     public class MapPoint
@@ -38,6 +45,11 @@ namespace AccessibleGridGame
         public int Y { get; set; }
         public string Chapter { get; set; } = "";
         public string Hint { get; set; } = "";
+
+        // 事件可以直接指定傳送目的地（例如凌虛峰入口），不必先播一段劇情；
+        // 這種事件每次按 Enter 都能重複使用，不受劇情一次性播放的限制。
+        public TeleportRequest? Teleport { get; set; }
+        public bool IsTeleport => Teleport != null;
     }
 
     /// <summary>
@@ -50,6 +62,7 @@ namespace AccessibleGridGame
         private int playerX;
         private int playerY;
         private readonly HashSet<string> wallSet = new HashSet<string>();
+        private readonly SoundEffectPlayer footsteps = new SoundEffectPlayer();
         private readonly Label lblStatus;
         private readonly Label lblHint;
 
@@ -65,6 +78,14 @@ namespace AccessibleGridGame
         public event Action? ExitRequested;
         public event Action<string>? StoryRequested;
         public event Action? MenuRequested;
+
+        /// <summary>地圖狀態有變化（移動、傳送、載入）時通知主 Form 自動存檔。</summary>
+        public event Action? ProgressChanged;
+
+        public bool HasActiveMap => map != null;
+        public string CurrentMapName => map?.Name ?? "";
+        public int PlayerX => playerX;
+        public int PlayerY => playerY;
 
         public MapView()
         {
@@ -106,6 +127,15 @@ namespace AccessibleGridGame
                 suppressFocusAnnouncement = false;
             }
 
+            if (map != null)
+            {
+                BackgroundMusic.Play(map.Music);
+            }
+            else
+            {
+                BackgroundMusic.Stop();
+            }
+
             lblStatus.Focus();
         }
 
@@ -116,6 +146,20 @@ namespace AccessibleGridGame
             pendingX = x;
             pendingY = y;
             pendingAnnouncement = announcement;
+        }
+
+        /// <summary>開始新遊戲時清掉目前地圖與座標，避免舊進度殘留。</summary>
+        public void ResetProgress()
+        {
+            map = null;
+            wallSet.Clear();
+            playerX = 0;
+            playerY = 0;
+            pendingMapName = null;
+            pendingX = null;
+            pendingY = null;
+            pendingAnnouncement = null;
+            BackgroundMusic.Stop();
         }
 
         /// <summary>更新狀態 Label，並透過單一語音通道播報。</summary>
@@ -163,6 +207,7 @@ namespace AccessibleGridGame
                 }
                 playerX = pendingX ?? target.Start.X;
                 playerY = pendingY ?? target.Start.Y;
+                footsteps.Prepare(map.Footstep);
 
                 string announce = string.IsNullOrEmpty(pendingAnnouncement)
                     ? $"你被傳送到了{map.Name}。"
@@ -175,6 +220,7 @@ namespace AccessibleGridGame
                 pendingX = null;
                 pendingY = null;
                 pendingAnnouncement = null;
+                ProgressChanged?.Invoke();
                 return;
             }
 
@@ -216,7 +262,9 @@ namespace AccessibleGridGame
 
                 playerX = map.Start.X;
                 playerY = map.Start.Y;
+                footsteps.Prepare(map.Footstep);
                 AnnounceLocation(true, ValidateMapObjects(map));
+                ProgressChanged?.Invoke();
             }
             catch (Exception ex)
             {
@@ -303,7 +351,19 @@ namespace AccessibleGridGame
 
             playerX = newX;
             playerY = newY;
+            footsteps.Play(map.Footstep);
             AnnounceLocation(true);
+            ProgressChanged?.Invoke();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                footsteps.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
 
         // 防呆檢查：地點／事件不可以踩在牆上，否則玩家永遠走不到
@@ -372,6 +432,21 @@ namespace AccessibleGridGame
                 return;
             }
 
+            if (mapEvent.Teleport != null)
+            {
+                TeleportRequest target = mapEvent.Teleport;
+                if (string.IsNullOrWhiteSpace(target.Map))
+                {
+                    Say("這個傳送事件沒有指定目的地地圖。");
+                    return;
+                }
+
+                // 地圖內的傳送不換 Form、不換 UserControl，直接載入新地圖即可。
+                EnterMap(target.Map, target.X, target.Y, target.Announcement);
+                Activate();
+                return;
+            }
+
             StoryRequested?.Invoke(mapEvent.Chapter);
         }
 
@@ -386,6 +461,13 @@ namespace AccessibleGridGame
             if (mapEvent == null)
             {
                 Say("這裡沒有可觸發的事件。");
+                return;
+            }
+
+            if (mapEvent.Teleport != null)
+            {
+                string hint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "傳送點" : mapEvent.Hint;
+                Say($"{hint}。按 Enter 前往{mapEvent.Teleport.Map}。");
                 return;
             }
 

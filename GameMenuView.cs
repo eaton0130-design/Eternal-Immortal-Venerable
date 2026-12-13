@@ -14,8 +14,9 @@ namespace AccessibleGridGame
         private readonly Label lblNotice;
         private int focusedIndex;
 
-        /// <summary>0=角色資訊，1=背包，2=裝備，3=技能。</summary>
+        /// <summary>0=角色資訊，1=背包，2=裝備，3=技能，4=儲存進度。</summary>
         public event Action<int>? ItemSelected;
+        public event Action? SaveRequested;
         public event Action? BackRequested;
 
         public GameMenuView()
@@ -30,14 +31,15 @@ namespace AccessibleGridGame
             lblTitle.TabIndex = 0;
             this.Controls.Add(lblTitle);
 
-            string[] labels = { "角色資訊(&C)", "背包(&B)", "裝備(&E)", "技能(&S)" };
-            string[] accessibleNames = { "角色資訊", "背包", "裝備", "技能" };
+            string[] labels = { "角色資訊(&C)", "背包(&B)", "裝備(&E)", "技能(&S)", "儲存進度(&A)" };
+            string[] accessibleNames = { "角色資訊", "背包", "裝備", "技能", "儲存進度" };
             string[] descriptions =
             {
                 "按下 Enter 查看葉凌天的姓名、境界、等級與各項數值",
                 "按下 Enter 查看背包（尚未開放）",
                 "按下 Enter 查看裝備（尚未開放）",
-                "按下 Enter 查看技能（尚未開放）"
+                "按下 Enter 查看技能（尚未開放）",
+                "按下 Enter 立即儲存目前位置與劇情進度"
             };
 
             buttons = new Button[labels.Length];
@@ -46,7 +48,7 @@ namespace AccessibleGridGame
                 int index = i;
                 Button btn = new Button();
                 btn.Text = labels[i];
-                btn.Location = new Point(60, 70 + i * 45);
+                btn.Location = new Point(60, 60 + i * 42);
                 btn.Size = new Size(180, 38);
                 btn.Font = new Font("微軟正黑體", 12);
                 btn.TabIndex = i + 1;
@@ -57,7 +59,18 @@ namespace AccessibleGridGame
                     focusedIndex = index;
                     ScreenReader.Speak($"{accessibleNames[index]}。{descriptions[index]}");
                 };
-                btn.Click += (_, _) => ItemSelected?.Invoke(index);
+                btn.Click += (_, _) =>
+                {
+                    UiSounds.Configure();
+                    if (index == 4)
+                    {
+                        SaveRequested?.Invoke();
+                    }
+                    else
+                    {
+                        ItemSelected?.Invoke(index);
+                    }
+                };
 
                 buttons[i] = btn;
                 this.Controls.Add(btn);
@@ -65,13 +78,13 @@ namespace AccessibleGridGame
 
             lblNotice = new Label();
             lblNotice.Text = "";
-            lblNotice.Location = new Point(30, 255);
+            lblNotice.Location = new Point(30, 280);
             lblNotice.MaximumSize = new Size(500, 0);
             lblNotice.AutoSize = true;
             lblNotice.Font = new Font("微軟正黑體", 10);
             lblNotice.ForeColor = Color.DimGray;
             lblNotice.AccessibleName = "選單提示";
-            lblNotice.AccessibleDescription = "顯示功能是否開放";
+            lblNotice.AccessibleDescription = "顯示功能是否開放或存檔結果";
             this.Controls.Add(lblNotice);
         }
 
@@ -86,7 +99,12 @@ namespace AccessibleGridGame
         public void ShowNotImplemented(int index)
         {
             string name = buttons[index].AccessibleName ?? "該功能";
-            string message = $"{name}功能尚未開放，敬請期待。";
+            ShowNotice($"{name}功能尚未開放，敬請期待。");
+        }
+
+        /// <summary>在選單底部顯示訊息並用 NVDA 播報（存檔結果、未開放提示都走這裡）。</summary>
+        public void ShowNotice(string message)
+        {
             lblNotice.Text = message;
             lblNotice.AccessibleName = message;
             ScreenReader.Speak(message);
@@ -103,11 +121,13 @@ namespace AccessibleGridGame
                 int delta = e.KeyCode == Keys.Up ? -1 : 1;
                 focusedIndex = (focusedIndex + delta + buttons.Length) % buttons.Length;
                 buttons[focusedIndex].Focus();
+                UiSounds.Choice();
             }
             else if (e.KeyCode == Keys.Escape)
             {
                 e.Handled = true;
                 e.SuppressKeyPress = true;
+                UiSounds.Close();
                 ScreenReader.Speak("返回地圖。");
                 BackRequested?.Invoke();
             }

@@ -14,11 +14,38 @@ namespace AccessibleGridGame
     /// </summary>
     public class StoryView : UserControl
     {
+        private const string OpeningChapter = "第一段";
+        private const string OpeningMusicPath = "music/opening.mp3";
+        private const string OpeningMusicEndMarker = "故事就此展開";
+
         // 只要遊戲不關閉重開，播放過的劇情段落名稱都會被記在這裡
         private static readonly HashSet<string> playedChapters = new HashSet<string>();
 
+        /// <summary>給存檔使用的已播放章節快照。</summary>
+        public static IReadOnlyCollection<string> PlayedChapterNames => playedChapters;
+
+        /// <summary>讀檔時還原已播放章節，避免玩家被迫重看舊劇情。</summary>
+        public static void RestorePlayedChapters(IEnumerable<string> chapters)
+        {
+            playedChapters.Clear();
+            foreach (string chapter in chapters)
+            {
+                if (!string.IsNullOrWhiteSpace(chapter))
+                {
+                    playedChapters.Add(chapter);
+                }
+            }
+        }
+
+        /// <summary>新遊戲時清空已播放章節。</summary>
+        public static void ResetPlayedChapters()
+        {
+            playedChapters.Clear();
+        }
+
         private List<StoryEntry> currentEntries = new List<StoryEntry>();
         private int currentIndex;
+        private int openingMusicEndIndex = -1;
         private string chapterName = "";
         private readonly Label lblDialogue;
         private readonly Label lblHint;
@@ -46,10 +73,10 @@ namespace AccessibleGridGame
             lblDialogue.TabIndex = 0;
             lblDialogue.TabStop = true;
             lblDialogue.AccessibleName = "劇情對話";
-            lblDialogue.AccessibleDescription = "顯示目前劇情句子，按 Enter 換下一句，按 R 用 NVDA 重聽文字，按 V 重聽配音";
+            UpdateDialogueAccessibility();
 
             lblHint = new Label();
-            SetHint("操作提示：Enter 下一句，R 用 NVDA 重聽文字，V 重聽配音");
+            SetHint(DefaultHint);
             lblHint.Location = new Point(30, 175);
             lblHint.AutoSize = true;
             lblHint.Font = new Font("微軟正黑體", 10);
@@ -63,12 +90,15 @@ namespace AccessibleGridGame
         public void Play(string targetChapter)
         {
             StopVoice();
+            BackgroundMusic.Stop();
             chapterName = targetChapter;
             currentEntries = new List<StoryEntry>();
             currentIndex = 0;
+            openingMusicEndIndex = -1;
             pendingTeleport = null;
             finished = false;
-            SetHint("操作提示：Enter 下一句，R 用 NVDA 重聽文字，V 重聽配音");
+            UpdateDialogueAccessibility();
+            SetHint(DefaultHint);
             lblDialogue.Focus();
             LoadAndStartStory();
         }
@@ -82,7 +112,7 @@ namespace AccessibleGridGame
             lblDialogue.Text = text;
             lblDialogue.AccessibleName = text;
 
-            if (!string.IsNullOrWhiteSpace(voicePath))
+            if (GameSettings.VoiceEnabled && !string.IsNullOrWhiteSpace(voicePath))
             {
                 PlayVoice(text, voicePath);
             }
@@ -98,6 +128,19 @@ namespace AccessibleGridGame
             lblHint.Text = text;
             lblHint.AccessibleName = "劇情操作提示";
             lblHint.AccessibleDescription = text;
+        }
+
+        /// <summary>依配音開關決定提示，避免配音關閉時還教玩家按 V。</summary>
+        private static string DefaultHint => GameSettings.VoiceEnabled
+            ? "操作提示：Enter 下一句，R 用 NVDA 重聽文字，V 重聽配音"
+            : "操作提示：Enter 下一句，R 用 NVDA 重聽文字（配音已在設定中關閉）";
+
+        /// <summary>配音關閉時，朗讀畫面的無障礙說明不該再提到 V 鍵。</summary>
+        private void UpdateDialogueAccessibility()
+        {
+            lblDialogue.AccessibleDescription = GameSettings.VoiceEnabled
+                ? "顯示目前劇情句子，按 Enter 換下一句，按 R 用 NVDA 重聽文字，按 V 重聽配音"
+                : "顯示目前劇情句子，按 Enter 換下一句，按 R 用 NVDA 重聽文字；配音已在設定中關閉";
         }
 
         /// <summary>停止目前語音並釋放資源，同時讓還在路上的完成事件失效。</summary>
@@ -151,6 +194,14 @@ namespace AccessibleGridGame
         /// <summary>用 NAudio 播放角色配音；檔案不存在或格式不對時自動改回 NVDA 唸字。</summary>
         private void PlayVoice(string fallbackText, string voicePath)
         {
+            if (!GameSettings.VoiceEnabled)
+            {
+                StopVoice();
+                ScreenReader.Speak(fallbackText);
+                SetHint("配音已在設定中關閉，已用 NVDA 朗讀文字。");
+                return;
+            }
+
             StopVoice();
             int token = voiceToken;
 
@@ -219,7 +270,7 @@ namespace AccessibleGridGame
             {
                 // 玩家在語音播放中按過 Enter：等它講完再自動換句，不漏聽也不卡住。
                 pendingAdvance = false;
-                SetHint("操作提示：Enter 下一句，R 用 NVDA 重聽文字，V 重聽配音");
+                SetHint(DefaultHint);
                 Advance();
             }
             else
@@ -236,6 +287,7 @@ namespace AccessibleGridGame
             }
 
             finished = true;
+            BackgroundMusic.Stop();
             StopVoice();
             Completed?.Invoke(pendingTeleport);
         }
@@ -281,9 +333,20 @@ namespace AccessibleGridGame
                     // 只保留文字句子用來播放
                     currentEntries = currentEntries.FindAll(e => !e.IsTeleport);
 
+                    // 第一段從開頭到「故事就此展開」都要有開場音樂；
+                    // 用文字標記找結束點，以後句子增減不用改程式。
+                    openingMusicEndIndex = -1;
+                    if (string.Equals(chapterName, OpeningChapter, StringComparison.Ordinal))
+                    {
+                        openingMusicEndIndex = currentEntries.FindIndex(
+                            e => e.Text != null
+                                 && e.Text.Contains(OpeningMusicEndMarker, StringComparison.Ordinal));
+                    }
+
                     if (currentEntries.Count > 0)
                     {
                         currentIndex = 0;
+                        UpdateOpeningMusic();
                         Say(currentEntries[0].Text ?? "", currentEntries[0].Voice);
                     }
                     else if (pendingTeleport != null)
@@ -317,13 +380,37 @@ namespace AccessibleGridGame
 
             if (currentIndex < currentEntries.Count)
             {
+                UpdateOpeningMusic();
                 Say(currentEntries[currentIndex].Text ?? "", currentEntries[currentIndex].Voice);
             }
             else
             {
+                UpdateOpeningMusic();
                 playedChapters.Add(chapterName);
                 Say("本段劇情結束。");
                 Complete();
+            }
+        }
+
+        /// <summary>第一段的開場音樂只陪伴到「故事就此展開」，之後就讓耳朵休息。</summary>
+        private void UpdateOpeningMusic()
+        {
+            if (!string.Equals(chapterName, OpeningChapter, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            bool inOpening = !finished
+                             && openingMusicEndIndex >= 0
+                             && currentIndex <= openingMusicEndIndex;
+
+            if (inOpening)
+            {
+                BackgroundMusic.Play(OpeningMusicPath);
+            }
+            else
+            {
+                BackgroundMusic.Stop();
             }
         }
 
@@ -341,7 +428,9 @@ namespace AccessibleGridGame
             lblDialogue.Text = text;
             lblDialogue.AccessibleName = text;
             ScreenReader.Speak(text);
-            SetHint("已用 NVDA 重聽文字；按 V 重聽配音，按 Enter 繼續下一句。");
+            SetHint(GameSettings.VoiceEnabled
+                ? "已用 NVDA 重聽文字；按 V 重聽配音，按 Enter 繼續下一句。"
+                : "已用 NVDA 重聽文字；按 Enter 繼續下一句。");
         }
 
         /// <summary>V 鍵：重播目前句子的配音；沒有配音或檔案失效時自動降級回 NVDA 朗讀。</summary>
@@ -357,6 +446,14 @@ namespace AccessibleGridGame
             string text = entry.Text ?? "";
             lblDialogue.Text = text;
             lblDialogue.AccessibleName = text;
+
+            if (!GameSettings.VoiceEnabled)
+            {
+                StopVoice();
+                ScreenReader.Speak("配音已在設定中關閉，按 R 可重聽文字。");
+                SetHint("配音已在設定中關閉；按 R 用 NVDA 重聽文字，按 Enter 繼續下一句。");
+                return;
+            }
 
             if (string.IsNullOrWhiteSpace(entry.Voice))
             {
