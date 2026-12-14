@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Windows.Forms;
 
@@ -103,14 +104,14 @@ namespace AccessibleGridGame
             lblStatus.GotFocus += LblStatus_GotFocus;
 
             lblHint = new Label();
-            lblHint.Text = "操作提示：W/A/S/D 或方向鍵移動，C 鍵查詢座標，Enter/G 鍵觸發劇情，F1 鍵開啟選單，Esc 鍵返回";
+            lblHint.Text = "操作提示：W/A/S/D 或方向鍵移動，C 鍵查詢座標，Enter 鍵觸發事件，G 鍵查詢最近的事件，F1 鍵開啟選單，Esc 鍵返回";
             lblHint.Location = new Point(30, 180);
             lblHint.AutoSize = true;
             lblHint.MaximumSize = new Size(500, 0);
             lblHint.Font = new Font("微軟正黑體", 10);
             lblHint.ForeColor = Color.DimGray;
             lblHint.AccessibleName = "地圖操作提示";
-            lblHint.AccessibleDescription = "WASD 或方向鍵移動，C 查詢座標，Enter 或 G 觸發劇情，F1 開啟選單，Esc 返回";
+            lblHint.AccessibleDescription = "WASD 或方向鍵移動，C 查詢座標，Enter 觸發事件，G 查詢最近的事件，F1 開啟選單，Esc 返回";
 
             this.Controls.Add(lblStatus);
             this.Controls.Add(lblHint);
@@ -120,11 +121,16 @@ namespace AccessibleGridGame
         public void Activate()
         {
             // 第一次進入、或有新的傳送指令時才載入地圖；單純回來時保留玩家位置。
-            if (map == null || !string.IsNullOrEmpty(pendingMapName))
+            bool reload = map == null || !string.IsNullOrEmpty(pendingMapName);
+
+            // 先把焦點安頓好並暫停「取得焦點自動補報」，
+            // 否則焦點事件會在載入地圖後再喊一次座標，把傳送／抵達的播報直接蓋掉。
+            suppressFocusAnnouncement = true;
+            lblStatus.Focus();
+
+            if (reload)
             {
-                suppressFocusAnnouncement = true;
                 LoadMapAndStart();
-                suppressFocusAnnouncement = false;
             }
 
             if (map != null)
@@ -136,7 +142,13 @@ namespace AccessibleGridGame
                 BackgroundMusic.Stop();
             }
 
-            lblStatus.Focus();
+            suppressFocusAnnouncement = false;
+
+            // 從劇情或選單回到同一張地圖：補報一次位置，但不插隊打斷剛剛的訊息。
+            if (!reload)
+            {
+                AnnounceLocation(false, "", false);
+            }
         }
 
         // 供外部（劇情播完時）呼叫：指定要進入的地圖、座標與語音提示
@@ -213,7 +225,7 @@ namespace AccessibleGridGame
                     ? $"你被傳送到了{map.Name}。"
                     : pendingAnnouncement;
                 string warning = ValidateMapObjects(target);
-                Say($"{announce}目前位置：X {playerX}，Y {playerY}。{warning}");
+                Say(JoinHint($"{announce}目前位置：X {playerX}，Y {playerY}。", ArrivalHint()) + warning);
 
                 // 傳送已消費掉，之後從劇情回來才不會又被丟回起點
                 pendingMapName = null;
@@ -263,7 +275,7 @@ namespace AccessibleGridGame
                 playerX = map.Start.X;
                 playerY = map.Start.Y;
                 footsteps.Prepare(map.Footstep);
-                AnnounceLocation(true, ValidateMapObjects(map));
+                AnnounceLocation(true, ValidateMapObjects(map), true, true);
                 ProgressChanged?.Invoke();
             }
             catch (Exception ex)
@@ -392,7 +404,7 @@ namespace AccessibleGridGame
                 : $"⚠ 警告：地圖「{target.Name}」有物件位於牆壁上，玩家無法抵達：{string.Join("、", problems)}。";
         }
 
-        private void AnnounceLocation(bool includeDescription, string warning = "", bool interrupt = true)
+        private void AnnounceLocation(bool includeDescription, string warning = "", bool interrupt = true, bool includeArrivalHint = false)
         {
             if (map == null)
             {
@@ -415,7 +427,111 @@ namespace AccessibleGridGame
                 message = $"目前位置：X {playerX}，Y {playerY}。";
             }
 
-            Say(message + warning, interrupt);
+            // 站在事件格上就補一句「按 Enter」；剛進地圖時再加報最近目標的方向與格數。
+            string suffix = includeArrivalHint ? ArrivalHint() : EventPromptAt(playerX, playerY);
+            Say(JoinHint(message, suffix) + warning, interrupt);
+        }
+
+        /// <summary>句子裡已經講過「按 Enter」就不再重複提示，免得同一件事聽兩次。</summary>
+        private static string JoinHint(string message, string hint)
+        {
+            if (string.IsNullOrEmpty(hint) || message.Contains("Enter", StringComparison.Ordinal))
+            {
+                return message;
+            }
+
+            return message + hint;
+        }
+
+        /// <summary>找出指定座標上的事件；沒有就回傳 null。</summary>
+        private MapEvent? FindEventAt(int x, int y)
+        {
+            return map?.Events.Find(ev => ev.X == x && ev.Y == y);
+        }
+
+        /// <summary>站在事件格時的操作提示；腳下沒有事件就回傳空字串。</summary>
+        private string EventPromptAt(int x, int y)
+        {
+            var mapEvent = FindEventAt(x, y);
+            if (mapEvent == null)
+            {
+                return "";
+            }
+
+            if (mapEvent.Teleport != null)
+            {
+                return $"這裡有事件，按 Enter 前往{mapEvent.Teleport.Map}。";
+            }
+
+            return "這裡有事件，按 Enter 開始劇情。";
+        }
+
+        /// <summary>剛抵達一張地圖時的導引：站在事件上就講操作方式，否則報最近目標。</summary>
+        private string ArrivalHint()
+        {
+            string prompt = EventPromptAt(playerX, playerY);
+            return string.IsNullOrEmpty(prompt) ? NearestTargetHint() : prompt;
+        }
+
+        /// <summary>
+        /// 播報最近的事件（整張圖都沒有事件時才退而報景點）。
+        /// 距離採曼哈頓距離，因為玩家只能上下左右走，這個數字就是實際需要走的步數。
+        /// </summary>
+        private string NearestTargetHint()
+        {
+            if (map == null)
+            {
+                return "";
+            }
+
+            string hint = DescribeNearest(map.Events.Select(ev => (
+                ev.X,
+                ev.Y,
+                string.IsNullOrWhiteSpace(ev.Hint) ? "事件" : ev.Hint)));
+
+            if (string.IsNullOrEmpty(hint))
+            {
+                hint = DescribeNearest(map.Locations.Select(loc => (loc.X, loc.Y, loc.Name)));
+            }
+
+            return hint;
+        }
+
+        private string DescribeNearest(IEnumerable<(int X, int Y, string Name)> targets)
+        {
+            int bestDistance = int.MaxValue;
+            string bestText = "";
+
+            foreach (var target in targets)
+            {
+                int dx = target.X - playerX;
+                int dy = target.Y - playerY;
+                int distance = Math.Abs(dx) + Math.Abs(dy);
+
+                // 距離 0 代表就在腳下，交給 EventPromptAt 處理，不用再報方位。
+                if (distance == 0 || distance >= bestDistance)
+                {
+                    continue;
+                }
+
+                bestDistance = distance;
+                string direction = DescribeDirection(dx, dy);
+                string where = (dx == 0 || dy == 0)
+                    ? $"在{direction}方 {distance} 格"
+                    : $"在{direction}，距離 {distance} 格";
+
+                bestText = $"最近的『{target.Name}』{where}。";
+            }
+
+            return bestText;
+        }
+
+        /// <summary>Y 軸往下遞增，所以 dy 為負是北方；東西合併成東北、東南、西北、西南。</summary>
+        private static string DescribeDirection(int dx, int dy)
+        {
+            string horizontal = dx > 0 ? "東" : dx < 0 ? "西" : "";
+            string vertical = dy > 0 ? "南" : dy < 0 ? "北" : "";
+            return horizontal + vertical;
         }
 
         private void EnterStoryFromCurrentEvent()
@@ -457,10 +573,13 @@ namespace AccessibleGridGame
                 return;
             }
 
-            var mapEvent = map.Events.Find(ev => ev.X == playerX && ev.Y == playerY);
+            var mapEvent = FindEventAt(playerX, playerY);
             if (mapEvent == null)
             {
-                Say("這裡沒有可觸發的事件。");
+                string nearest = NearestTargetHint();
+                Say(string.IsNullOrEmpty(nearest)
+                    ? "這裡沒有可觸發的事件，這附近也沒有其他目標。"
+                    : $"這裡沒有可觸發的事件。{nearest}");
                 return;
             }
 
@@ -471,7 +590,8 @@ namespace AccessibleGridGame
                 return;
             }
 
-            Say($"{mapEvent.Hint}（劇情章節：{mapEvent.Chapter}）");
+            string storyHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
+            Say($"{storyHint}。按 Enter 開始劇情。");
         }
     }
 }

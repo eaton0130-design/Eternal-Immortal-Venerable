@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace AccessibleGridGame
 {
     /// <summary>
-    /// 存檔資料模型，對應程式同目錄的 save.json。
+    /// 存檔資料模型，對應「文件\My Games\Eternal Immortal Venerable\save.json」。
     /// </summary>
     public class SaveData
     {
@@ -35,8 +35,15 @@ namespace AccessibleGridGame
             WriteIndented = true
         };
 
-        public static string SavePath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName);
-        public static string BackupPath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, BackupFileName);
+        public static string SavePath => Path.Combine(GameStorage.DataDirectory, FileName);
+        public static string BackupPath => Path.Combine(GameStorage.DataDirectory, BackupFileName);
+
+        /// <summary>第一次使用時把舊版放在 exe 旁邊的存檔搬到文件夾，玩家進度不流失。</summary>
+        static SaveGame()
+        {
+            GameStorage.MigrateLegacyFile(FileName);
+            GameStorage.MigrateLegacyFile(BackupFileName);
+        }
 
         /// <summary>目前是否已有存檔。</summary>
         public static bool Exists => File.Exists(SavePath);

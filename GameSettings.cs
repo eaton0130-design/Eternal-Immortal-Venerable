@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace AccessibleGridGame
 {
     /// <summary>
-    /// 遊戲設定的資料模型，對應程式同目錄的 settings.json。
+    /// 遊戲設定的資料模型，對應「文件\My Games\Eternal Immortal Venerable\settings.json」。
     /// </summary>
     public class SettingsData
     {
@@ -29,8 +29,14 @@ namespace AccessibleGridGame
 
         private static SettingsData data = new SettingsData();
 
-        /// <summary>設定檔的完整路徑（程式執行目錄）。</summary>
-        public static string SettingsPath => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, FileName);
+        /// <summary>設定檔的完整路徑（文件\My Games\Eternal Immortal Venerable）。</summary>
+        public static string SettingsPath => Path.Combine(GameStorage.DataDirectory, FileName);
+
+        /// <summary>第一次使用時把舊版放在 exe 旁邊的設定搬到文件夾。</summary>
+        static GameSettings()
+        {
+            GameStorage.MigrateLegacyFile(FileName);
+        }
 
         /// <summary>開啟時優先播放角色配音；關閉時劇情一律改用 NVDA 朗讀。</summary>
         public static bool VoiceEnabled
