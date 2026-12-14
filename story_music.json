@@ -1,0 +1,13 @@
+{
+  "第一段": {
+    "music": "music/opening.mp3",
+    "volume": 0.2,
+    "loop": true,
+    "stopAt": "故事就此展開"
+  },
+  "第三段": {
+    "music": "music/music_2.mp3",
+    "volume": 0.2,
+    "loop": true
+  }
+}

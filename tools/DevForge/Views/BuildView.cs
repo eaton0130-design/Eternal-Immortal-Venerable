@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -38,6 +39,7 @@ namespace DevForge
                 Ui.Button("只建置 (Ctrl+B)", "只建置", "只建置專案，不啟動遊戲", (_, _) => BuildOnly()),
                 Ui.Button("停止遊戲 (Shift+F5)", "停止遊戲", "關閉由工坊啟動的遊戲", (_, _) => Host.StopGame()),
                 Ui.Button("發佈單檔 exe (F7)", "發佈單檔", "清理輸出資料夾並發佈 Windows 64 位元單一執行檔", (_, _) => Publish()),
+                Ui.Button("打包 zip (F8)", "打包 zip", "把 publish\\app 壓成可直接上傳 GitHub Release 的壓縮檔", (_, _) => PackageZip()),
                 Ui.Button("開啟輸出資料夾", "開啟輸出資料夾", "用檔案總管開啟 publish\\app", (_, _) => Host.OpenFolder(Host.Project.PublishDirectory)));
             row.Controls.Add(cleanCheck);
             row.Height = 96;
@@ -70,7 +72,7 @@ namespace DevForge
             info.Text = $"專案：{Host.Project.RootDirectory}\n"
                         + $"偵錯執行檔：{(exe == null ? "尚未建置" : exe)}\n"
                         + $"發佈資料夾：{Host.Project.PublishDirectory}";
-            Host.SetStatus("建置發佈。F5 建置並執行，F7 發佈單檔。");
+            Host.SetStatus("建置發佈。F5 建置並執行，F7 發佈單檔，F8 打包 zip。");
         }
 
         public async void BuildOnly()
@@ -225,6 +227,151 @@ namespace DevForge
             {
                 busy = false;
             }
+        }
+
+        /// <summary>
+        /// 把 publish\app 壓成 publish\版本.zip，順便檢查幾個「忘了帶」的必要檔案。
+        /// 無障礙重點：打包完會用 NVDA 說檔名、大小與缺少的東西。
+        /// </summary>
+        public async void PackageZip()
+        {
+            if (busy)
+            {
+                Host.Announce("已經有工作在進行中，請稍候。");
+                return;
+            }
+
+            string publishDirectory = Host.Project.PublishDirectory;
+            if (!Directory.Exists(publishDirectory)
+                || Directory.GetFiles(publishDirectory, "*", SearchOption.AllDirectories).Length == 0)
+            {
+                Host.Announce("還沒有可打包的發佈內容。請先按 F7 發佈單檔，再回來按 F8。");
+                return;
+            }
+
+            string defaultName = $"八荒大陸-{DateTime.Now:yyyyMMdd-HHmm}-win-x64";
+            string? answer = TextPromptDialog.Ask(
+                this,
+                "打包 zip",
+                "壓縮檔名稱（會放在 publish 資料夾；不用打 .zip）",
+                defaultName);
+
+            if (answer == null)
+            {
+                return;
+            }
+
+            string fileName = SanitizeFileName(answer.Trim());
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                fileName = defaultName;
+            }
+
+            if (!fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                fileName += ".zip";
+            }
+
+            string[] missing = FindMissingPublishFiles(publishDirectory);
+
+            busy = true;
+            Append("> 打包 " + publishDirectory + " → " + fileName);
+
+            try
+            {
+                string zipPath = await Task.Run(() => CreateZip(publishDirectory, fileName));
+                long bytes = new FileInfo(zipPath).Length;
+                string missingText = missing.Length == 0
+                    ? ""
+                    : "　缺少：" + string.Join("、", missing) + "。";
+
+                Append("打包完成：" + zipPath + $"（{bytes / 1024 / 1024} MB）" + missingText);
+                Host.Announce($"打包完成：{fileName}，約 {bytes / 1024 / 1024} MB，已放在 publish 資料夾。" + missingText);
+            }
+            catch (Exception ex)
+            {
+                Append("打包失敗：" + ex.Message);
+                Host.Announce("打包失敗：" + ex.Message);
+            }
+            finally
+            {
+                busy = false;
+            }
+        }
+
+        private string CreateZip(string sourceDirectory, string fileName)
+        {
+            string trimmed = sourceDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string parent = Path.GetDirectoryName(trimmed) ?? Host.Project.RootDirectory;
+            Directory.CreateDirectory(parent);
+
+            string zipPath = Path.Combine(parent, fileName);
+            if (File.Exists(zipPath))
+            {
+                File.Delete(zipPath);
+            }
+
+            ZipFile.CreateFromDirectory(sourceDirectory, zipPath, CompressionLevel.Optimal, false);
+            return zipPath;
+        }
+
+        /// <summary>發佈內容缺檔時列出名字；只是提醒，不會阻止打包。</summary>
+        private static string[] FindMissingPublishFiles(string publishDirectory)
+        {
+            var missing = new System.Collections.Generic.List<string>();
+
+            foreach (string exe in Directory.GetFiles(publishDirectory, "*.exe"))
+            {
+                if (!Path.GetFileName(exe).StartsWith("DevForge", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BuildMissingList(publishDirectory, missing);
+                }
+            }
+
+            missing.Add("遊戲 exe");
+            return BuildMissingList(publishDirectory, missing);
+        }
+
+        private static string[] BuildMissingList(string publishDirectory, System.Collections.Generic.List<string> missing)
+        {
+            if (!File.Exists(Path.Combine(publishDirectory, "story.json")))
+            {
+                missing.Add("story.json");
+            }
+
+            if (!File.Exists(Path.Combine(publishDirectory, "map.json")))
+            {
+                missing.Add("map.json");
+            }
+
+            if (!File.Exists(Path.Combine(publishDirectory, "character.json")))
+            {
+                missing.Add("character.json");
+            }
+
+            if (!Directory.Exists(Path.Combine(publishDirectory, "sounds")))
+            {
+                missing.Add("sounds 資料夾");
+            }
+
+            if (!Directory.Exists(Path.Combine(publishDirectory, "music")))
+            {
+                missing.Add("music 資料夾");
+            }
+
+            return missing.ToArray();
+        }
+
+        private static string SanitizeFileName(string name)
+        {
+            char[] invalid = Path.GetInvalidFileNameChars();
+            var builder = new System.Text.StringBuilder(name.Length);
+            foreach (char ch in name)
+            {
+                builder.Append(Array.IndexOf(invalid, ch) >= 0 ? '-' : ch);
+            }
+
+            return builder.ToString().Trim();
         }
 
         private void Append(string text)

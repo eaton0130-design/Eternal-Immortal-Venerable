@@ -19,10 +19,11 @@ namespace AccessibleGridGame
         private VolumeSampleProvider? volumeProvider;
         private string? currentSpec;
         private float currentVolume = DefaultVolume;
+        private bool currentLoop = true;
         private bool disposed;
 
         /// <summary>播放指定音樂；傳入 null 或空字串會停止目前音樂。</summary>
-        public void Play(string? spec, float volume = DefaultVolume)
+        public void Play(string? spec, float volume = DefaultVolume, bool loop = true)
         {
             if (disposed)
             {
@@ -39,7 +40,8 @@ namespace AccessibleGridGame
             if (!string.IsNullOrWhiteSpace(currentSpec)
                 && string.Equals(currentSpec, spec, StringComparison.OrdinalIgnoreCase)
                 && output != null
-                && output.PlaybackState == PlaybackState.Playing)
+                && output.PlaybackState == PlaybackState.Playing
+                && loop == currentLoop)
             {
                 // 同一首但音量不同時，直接調音量，不要讓音樂重頭來一遍。
                 if (volumeProvider != null && Math.Abs(currentVolume - volume) > 0.0005f)
@@ -62,8 +64,10 @@ namespace AccessibleGridGame
             try
             {
                 reader = new AudioFileReader(path);
-                var looping = new LoopingSampleProvider(reader);
-                volumeProvider = new VolumeSampleProvider(looping)
+
+                // loop=false 時直接吃 reader，播完就安靜；LoopingSampleProvider 才會一直繞回去。
+                ISampleProvider source = loop ? new LoopingSampleProvider(reader) : reader;
+                volumeProvider = new VolumeSampleProvider(source)
                 {
                     Volume = Math.Clamp(volume, 0f, 1f)
                 };
@@ -77,6 +81,7 @@ namespace AccessibleGridGame
                 output.Play();
                 currentSpec = spec;
                 currentVolume = volumeProvider.Volume;
+                currentLoop = loop;
             }
             catch
             {
@@ -90,6 +95,7 @@ namespace AccessibleGridGame
             currentSpec = null;
             volumeProvider = null;
             currentVolume = DefaultVolume;
+            currentLoop = true;
 
             try
             {
@@ -215,7 +221,10 @@ namespace AccessibleGridGame
 
         private static BackgroundMusicPlayer Player => player ??= new BackgroundMusicPlayer();
 
-        public static void Play(string? spec, float volume = BackgroundMusicPlayer.DefaultVolume)
+        public static void Play(
+            string? spec,
+            float volume = BackgroundMusicPlayer.DefaultVolume,
+            bool loop = true)
         {
             if (string.IsNullOrWhiteSpace(spec))
             {
@@ -223,7 +232,7 @@ namespace AccessibleGridGame
                 return;
             }
 
-            Player.Play(spec, volume);
+            Player.Play(spec, volume, loop);
         }
 
         public static void Stop()

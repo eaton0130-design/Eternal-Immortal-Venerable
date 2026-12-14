@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
@@ -59,6 +60,9 @@ namespace DevForge
                 mapCombo,
                 Ui.Button("新增地圖", "新增地圖", "建立新地圖並自動補外框牆壁", (_, _) => AddMap()),
                 Ui.Button("刪除地圖", "刪除地圖", "刪除目前地圖（會先確認）", (_, _) => DeleteMap()),
+                Ui.Button("地圖屬性…", "地圖屬性", "修改名稱、尺寸、起點、背景音樂與腳步聲", (_, _) => EditMapProperties()),
+                Ui.Button("背景音樂…", "背景音樂", "快速修改這張地圖的背景音樂", (_, _) => EditMedia(true)),
+                Ui.Button("腳步聲…", "腳步聲", "快速修改這張地圖的腳步聲", (_, _) => EditMedia(false)),
                 Ui.Button("儲存 (Ctrl+S)", "儲存地圖", "把變更寫回 map.json（會自動備份）", (_, _) => OnSave()),
                 Ui.Button("事件雷達", "事件雷達", "播報每個事件的方向與步數", (_, _) => Radar()),
                 Ui.Button("跳到座標", "跳到座標", "輸入 X,Y 直接把游標移過去", (_, _) => JumpTo()));
@@ -82,8 +86,8 @@ namespace DevForge
             };
 
             var hint = Ui.Label(
-                "方向鍵移動。W 牆壁、E 事件、L 地點、T 設起點、G 跳座標、D 事件雷達、Delete 清除、Ctrl+S 儲存。",
-                28);
+                "方向鍵移動。W 牆壁、E 事件、L 地點、T 設起點、G 跳座標、D 事件雷達、M 音樂、F 腳步聲、P 地圖屬性、I 播報地圖資訊、Delete 清除、Ctrl+S 儲存。",
+                40);
 
             Controls.Add(pad);
             Controls.Add(hint);
@@ -266,12 +270,18 @@ namespace DevForge
             return string.Join("，", parts) + "。";
         }
 
+        /// <summary>跟事件對話框的下拉選單用同一套字眼，NVDA 聽起來才一致。</summary>
+        private static string TriggerText(bool autoTrigger)
+        {
+            return autoTrigger ? "踩到自動觸發" : "按 Enter 觸發";
+        }
+
         private static string DescribeEvent(EventDef ev)
         {
             var pieces = new List<string>();
             if (!string.IsNullOrWhiteSpace(ev.Chapter))
             {
-                pieces.Add($"章節「{ev.Chapter}」" + (ev.AutoTrigger ? "，自動觸發" : ""));
+                pieces.Add($"章節「{ev.Chapter}」（{TriggerText(ev.AutoTrigger)}）");
             }
 
             if (!string.IsNullOrWhiteSpace(ev.Message))
@@ -282,6 +292,12 @@ namespace DevForge
             if (!string.IsNullOrWhiteSpace(ev.GiveItem))
             {
                 pieces.Add("獲得道具：" + ev.GiveItem);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.Sfx))
+            {
+                string volume = ev.SfxVolume.HasValue ? $"，{ev.SfxVolume.Value:0.##} 倍" : "";
+                pieces.Add("音效：" + Path.GetFileName(ev.Sfx) + volume);
             }
 
             if (ev.UnlockBag)
@@ -325,6 +341,8 @@ namespace DevForge
             builder.AppendLine($"地圖：{map.Name}");
             builder.AppendLine($"尺寸：{map.Width} × {map.Height}");
             builder.AppendLine($"起點：({map.Start.X},{map.Start.Y})");
+            builder.AppendLine($"背景音樂：{AudioText(map.Music)}");
+            builder.AppendLine($"腳步聲：{AudioText(map.Footstep)}");
             builder.AppendLine($"牆壁 {map.Walls.Count} 格、地點 {map.Locations.Count} 個、事件 {map.Events.Count} 個");
             builder.AppendLine();
             builder.AppendLine($"游標：({pad.CellX},{pad.CellY})");
@@ -347,7 +365,7 @@ namespace DevForge
                 builder.AppendLine("事件內容：");
                 if (!string.IsNullOrWhiteSpace(ev.Chapter))
                 {
-                    builder.AppendLine("章節：" + ev.Chapter + (ev.AutoTrigger ? "（自動觸發）" : "（按 Enter 觸發）"));
+                    builder.AppendLine("章節：" + ev.Chapter + "（" + TriggerText(ev.AutoTrigger) + "）");
                 }
                 if (!string.IsNullOrWhiteSpace(ev.Message))
                 {
@@ -360,6 +378,11 @@ namespace DevForge
                 if (!string.IsNullOrWhiteSpace(ev.GiveItem))
                 {
                     builder.AppendLine("獲得道具：" + ev.GiveItem);
+                }
+                if (!string.IsNullOrWhiteSpace(ev.Sfx))
+                {
+                    string volume = ev.SfxVolume.HasValue ? $"，{ev.SfxVolume.Value:0.##} 倍" : "";
+                    builder.AppendLine("音效：" + Path.GetFileName(ev.Sfx) + volume);
                 }
                 if (ev.UnlockBag)
                 {
@@ -403,6 +426,18 @@ namespace DevForge
                     break;
                 case Keys.D:
                     Radar();
+                    break;
+                case Keys.M:
+                    EditMedia(true);
+                    break;
+                case Keys.F:
+                    EditMedia(false);
+                    break;
+                case Keys.P:
+                    EditMapProperties();
+                    break;
+                case Keys.I:
+                    AnnounceMapInfo();
                     break;
                 case Keys.Delete:
                     ClearCell();
@@ -456,7 +491,7 @@ namespace DevForge
             int y = pad.CellY;
             EventDef source = map.EventAt(x, y)?.Clone() ?? new EventDef { X = x, Y = y };
 
-            EventDef? edited = EventEditDialog.Edit(this, source, ChapterNames(), MapNames());
+            EventDef? edited = EventEditDialog.Edit(this, Host.Project, source, ChapterNames(), MapNames());
             if (edited == null)
             {
                 return;
@@ -763,6 +798,138 @@ namespace DevForge
             MarkDirty();
             RefreshCombo(Math.Min(index, maps.Maps.Count - 1));
             Host.Announce($"已刪除地圖「{map.Name}」，記得按 Ctrl+S 儲存。");
+        }
+
+        private void EditMapProperties()
+        {
+            MapDef? map = CurrentMap;
+            if (map == null || maps == null)
+            {
+                return;
+            }
+
+            List<string> otherNames = maps.Maps
+                .Where(other => !ReferenceEquals(other, map))
+                .Select(other => other.Name)
+                .ToList();
+
+            MapPropertiesResult? result = MapPropertiesDialog.Edit(this, map, otherNames, Host.Project);
+            if (result == null)
+            {
+                return;
+            }
+
+            map.Name = result.Name;
+            map.Width = result.Width;
+            map.Height = result.Height;
+            map.Start = new CellCoord(result.StartX, result.StartY);
+            map.Music = result.Music;
+            map.Footstep = result.Footstep;
+
+            if (result.TrimOutOfBounds)
+            {
+                map.Walls.RemoveAll(w => w.X < 0 || w.Y < 0 || w.X >= map.Width || w.Y >= map.Height);
+                map.Locations.RemoveAll(l => l.X < 0 || l.Y < 0 || l.X >= map.Width || l.Y >= map.Height);
+                map.Events.RemoveAll(e => e.X < 0 || e.Y < 0 || e.X >= map.Width || e.Y >= map.Height);
+            }
+
+            loading = true;
+            if (mapCombo.SelectedIndex >= 0 && mapCombo.SelectedIndex < mapCombo.Items.Count)
+            {
+                mapCombo.Items[mapCombo.SelectedIndex] = map.Name;
+            }
+            loading = false;
+
+            pad.SetMap(map.Width, map.Height, pad.CellX, pad.CellY);
+            pad.Invalidate();
+            MarkDirty();
+            UpdateCellInfo();
+
+            var notes = new List<string>();
+            if (result.TrimOutOfBounds)
+            {
+                notes.Add($"移除了超出範圍的牆壁 {result.TrimmedWalls} 格、地點 {result.TrimmedLocations} 個、事件 {result.TrimmedEvents} 個");
+            }
+
+            if (result.StartAdjusted)
+            {
+                notes.Add($"起點自動改到 X {map.Start.X}，Y {map.Start.Y}");
+            }
+
+            string tail = notes.Count > 0 ? string.Join("。", notes) + "。" : "";
+            Host.Announce(
+                $"地圖屬性已更新：{map.Name}，{map.Width} 乘 {map.Height}。"
+                + $"音樂：{AudioText(map.Music)}，腳步聲：{AudioText(map.Footstep)}。"
+                + tail + "記得按 Ctrl+S 儲存。");
+        }
+
+        /// <summary>M / F 的快速修改：只問一行路徑，留空就等於關掉這個音效。</summary>
+        private void EditMedia(bool music)
+        {
+            MapDef? map = CurrentMap;
+            if (map == null)
+            {
+                return;
+            }
+
+            string label = music ? "背景音樂" : "腳步聲";
+            string current = (music ? map.Music : map.Footstep) ?? "";
+            string? input = TextPromptDialog.Ask(
+                this,
+                label,
+                "輸入路徑（相對於專案根目錄）。留空 = 這張地圖不播放。",
+                current);
+
+            if (input == null)
+            {
+                return;
+            }
+
+            string trimmed = input.Trim().Replace('\\', '/');
+            string? value = string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
+
+            if (value != null && !File.Exists(Host.Project.ResolvePath(value)))
+            {
+                if (!Ui.Confirm(this, $"{label}找不到", $"找不到檔案：\n{value}\n\n仍然要儲存這個路徑嗎？（之後補檔案也可以）"))
+                {
+                    return;
+                }
+            }
+
+            if (music)
+            {
+                map.Music = value;
+            }
+            else
+            {
+                map.Footstep = value;
+            }
+
+            MarkDirty();
+            UpdateInfoBox();
+            Host.Announce(value == null
+                ? $"{label}已清空，這張地圖不會播放{label}。記得按 Ctrl+S 儲存。"
+                : $"{label}已設為 {value}。記得按 Ctrl+S 儲存。");
+        }
+
+        private void AnnounceMapInfo()
+        {
+            MapDef? map = CurrentMap;
+            if (map == null)
+            {
+                Host.Announce("沒有地圖。");
+                return;
+            }
+
+            Host.Announce(
+                $"地圖「{map.Name}」，{map.Width} 乘 {map.Height}，起點 X {map.Start.X}，Y {map.Start.Y}。"
+                + $"音樂：{AudioText(map.Music)}。腳步聲：{AudioText(map.Footstep)}。"
+                + $"牆壁 {map.Walls.Count} 格，地點 {map.Locations.Count} 個，事件 {map.Events.Count} 個。");
+        }
+
+        private static string AudioText(string? path)
+        {
+            return string.IsNullOrWhiteSpace(path) ? "無（安靜）" : Path.GetFileName(path);
         }
 
         private void MarkDirty()

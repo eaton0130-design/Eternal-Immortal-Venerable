@@ -15,8 +15,24 @@ namespace DevForge
         {
             ApplicationConfiguration.Initialize();
             Speech.Initialize();
+
+            // 開工坊就先比對原始碼與 publish\DevForge 的 exe；有改就接力重包，不碰遊戲 exe。
+            bool justUpdated = SelfUpdater.ConsumeUpdatedFlag();
             try
             {
+                if (SelfUpdater.TryBeginUpdate())
+                {
+                    Speech.Speak("發現工坊原始碼有更新，正在重新打包並重新啟動，請稍候。");
+                    // NVDA 是非同步念的，給它一秒半把話講完再退場，別讓更新把提示吞掉。
+                    System.Threading.Thread.Sleep(1500);
+                    return;
+                }
+
+                if (justUpdated)
+                {
+                    Speech.Speak("工坊已更新到最新版本。");
+                }
+
                 Application.Run(new ForgeForm());
             }
             finally
@@ -46,6 +62,7 @@ namespace DevForge
         private readonly BuildView buildView;
         private readonly GitView gitView;
         private readonly SaveLabView saveLabView;
+        private readonly CharacterEditorView characterView;
 
         private ForgeView? currentView;
         private Process? gameProcess;
@@ -68,8 +85,8 @@ namespace DevForge
                 Dock = DockStyle.Fill,
                 Font = Ui.BaseFont,
                 IntegralHeight = false,
-                AccessibleName = "模組清單，共 8 項，上下鍵選擇，Enter 開啟",
-                AccessibleDescription = "Alt 加 1 到 8 可直接跳到對應模組"
+                AccessibleName = "模組清單，共 9 項，上下鍵選擇，Enter 開啟",
+                AccessibleDescription = "Alt 加 1 到 9 可直接跳到對應模組"
             };
 
             hostPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6) };
@@ -94,6 +111,7 @@ namespace DevForge
             buildView = new BuildView(this);
             gitView = new GitView(this);
             saveLabView = new SaveLabView(this);
+            characterView = new CharacterEditorView(this);
 
             views.Add(homeView);
             views.Add(storyView);
@@ -103,6 +121,7 @@ namespace DevForge
             views.Add(buildView);
             views.Add(gitView);
             views.Add(saveLabView);
+            views.Add(characterView);
 
             string[] moduleNames =
             {
@@ -113,7 +132,8 @@ namespace DevForge
                 "測試跑車",
                 "建置發佈",
                 "版本控制",
-                "存檔實驗室"
+                "存檔實驗室",
+                "角色編輯"
             };
 
             for (int i = 0; i < moduleNames.Length; i++)
@@ -151,7 +171,7 @@ namespace DevForge
             };
             leftPanel.Controls.Add(moduleList);
             leftPanel.Controls.Add(leftButtons);
-            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～8）", 32, true));
+            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～9）", 32, true));
 
             foreach (ForgeView view in views)
             {
@@ -217,7 +237,7 @@ namespace DevForge
             Keys key = keyData & Keys.KeyCode;
             Keys modifiers = keyData & Keys.Modifiers;
 
-            if ((modifiers & Keys.Alt) != 0 && key >= Keys.D1 && key <= Keys.D8)
+            if ((modifiers & Keys.Alt) != 0 && key >= Keys.D1 && key <= Keys.D9)
             {
                 ActivateModule(key - Keys.D1);
                 return true;
@@ -249,6 +269,10 @@ namespace DevForge
                     ActivateModule(5);
                     buildView.Publish();
                     return true;
+                case Keys.F8:
+                    ActivateModule(5);
+                    buildView.PackageZip();
+                    return true;
                 case Keys.F9:
                     ActivateModule(0);
                     homeView.RunChecks();
@@ -268,9 +292,10 @@ namespace DevForge
         private void SpeakHelp()
         {
             const string help =
-                "操作說明。Alt 加 1 到 8 切換模組。F1 聽說明。F2 重新整理目前模組。"
+                "操作說明。Alt 加 1 到 9 切換模組。F1 聽說明。F2 重新整理目前模組。"
                 + "F5 建置並啟動遊戲。Shift F5 停止遊戲。Ctrl B 只建置。F6 跑目前選取的測試。"
-                + "F7 發佈單一執行檔。F9 全專案健檢。Ctrl S 儲存目前編輯。Tab 移動焦點，Enter 執行。";
+                + "F7 發佈單一執行檔。F8 打包成 zip。F9 全專案健檢。Ctrl S 儲存目前編輯。Tab 移動焦點，Enter 執行。"
+                + "工坊啟動時會自動檢查原始碼，有更新就重新打包並重新啟動。";
             Announce(help);
         }
 

@@ -14,10 +14,6 @@ namespace AccessibleGridGame
     /// </summary>
     public class StoryView : UserControl
     {
-        private const string OpeningChapter = "第一段";
-        private const string OpeningMusicPath = "music/opening.mp3";
-        private const string OpeningMusicEndMarker = "故事就此展開";
-
         // 只要遊戲不關閉重開，播放過的劇情段落名稱都會被記在這裡
         private static readonly HashSet<string> playedChapters = new HashSet<string>();
 
@@ -44,8 +40,11 @@ namespace AccessibleGridGame
         }
 
         private List<StoryEntry> currentEntries = new List<StoryEntry>();
+        private List<string?> currentLines = new List<string?>();
         private int currentIndex;
-        private int openingMusicEndIndex = -1;
+        private StoryMusicCue? activeMusicCue;
+        private List<StorySfxCue> activeSfx = new List<StorySfxCue>();
+        private readonly SoundEffectPlayer sfxPlayer = new SoundEffectPlayer();
         private string chapterName = "";
         private readonly Label lblDialogue;
         private readonly Label lblHint;
@@ -93,8 +92,10 @@ namespace AccessibleGridGame
             BackgroundMusic.Stop();
             chapterName = targetChapter;
             currentEntries = new List<StoryEntry>();
+            currentLines = new List<string?>();
             currentIndex = 0;
-            openingMusicEndIndex = -1;
+            activeMusicCue = null;
+            activeSfx = new List<StorySfxCue>();
             pendingTeleport = null;
             finished = false;
             UpdateDialogueAccessibility();
@@ -333,20 +334,32 @@ namespace AccessibleGridGame
                     // 只保留文字句子用來播放
                     currentEntries = currentEntries.FindAll(e => !e.IsTeleport);
 
-                    // 第一段從開頭到「故事就此展開」都要有開場音樂；
-                    // 用文字標記找結束點，以後句子增減不用改程式。
-                    openingMusicEndIndex = -1;
-                    if (string.Equals(chapterName, OpeningChapter, StringComparison.Ordinal))
+                    // 配樂改由 story_music.json 決定：
+                    // 整段播、某句開始、某句停止、音量與循環都是資料，不再是 C# 常數。
+                    Dictionary<string, StoryMusicCue> musicTable = StoryMusic.Load();
+                    activeMusicCue = musicTable.TryGetValue(chapterName, out StoryMusicCue? cue) ? cue : null;
+
+                    // 音效改由 story_sfx.json 決定：哪一句播哪個檔、多大聲，全是資料不是常數。
+                    Dictionary<string, List<StorySfxCue>> sfxTable = StorySfx.Load();
+                    activeSfx = sfxTable.TryGetValue(chapterName, out List<StorySfxCue>? sfxCues)
+                        ? sfxCues
+                        : new List<StorySfxCue>();
+                    foreach (StorySfxCue sfxCue in activeSfx)
                     {
-                        openingMusicEndIndex = currentEntries.FindIndex(
-                            e => e.Text != null
-                                 && e.Text.Contains(OpeningMusicEndMarker, StringComparison.Ordinal));
+                        sfxPlayer.Prepare(sfxCue.Sound);
+                    }
+
+                    currentLines = new List<string?>();
+                    foreach (StoryEntry entry in currentEntries)
+                    {
+                        currentLines.Add(entry.Text);
                     }
 
                     if (currentEntries.Count > 0)
                     {
                         currentIndex = 0;
-                        UpdateOpeningMusic();
+                        UpdateMusic();
+                        UpdateSfx();
                         Say(currentEntries[0].Text ?? "", currentEntries[0].Voice);
                     }
                     else if (pendingTeleport != null)
@@ -380,37 +393,69 @@ namespace AccessibleGridGame
 
             if (currentIndex < currentEntries.Count)
             {
-                UpdateOpeningMusic();
+                UpdateMusic();
+                UpdateSfx();
                 Say(currentEntries[currentIndex].Text ?? "", currentEntries[currentIndex].Voice);
             }
             else
             {
-                UpdateOpeningMusic();
+                UpdateMusic();
                 playedChapters.Add(chapterName);
                 Say("本段劇情結束。");
                 Complete();
             }
         }
 
-        /// <summary>第一段的開場音樂只陪伴到「故事就此展開」，之後就讓耳朵休息。</summary>
-        private void UpdateOpeningMusic()
+        /// <summary>
+        /// 每換一句就問一次 story_music.json：現在該播、該停，還是這章根本沒配樂。
+        /// 播到最後一句會在這裡停掉；接著主 Form 的 Completed 事件會讓地圖接手它自己的音樂。
+        /// </summary>
+        private void UpdateMusic()
         {
-            if (!string.Equals(chapterName, OpeningChapter, StringComparison.Ordinal))
+            if (finished || activeMusicCue == null || currentIndex < 0 || currentIndex >= currentLines.Count)
+            {
+                BackgroundMusic.Stop();
+                return;
+            }
+
+            bool shouldPlay = StoryMusic.ShouldPlay(
+                activeMusicCue,
+                currentLines,
+                currentIndex,
+                out int _,
+                out int _);
+
+            if (!shouldPlay)
+            {
+                BackgroundMusic.Stop();
+                return;
+            }
+
+            BackgroundMusic.Play(
+                activeMusicCue.Music,
+                StoryMusic.ResolveVolume(activeMusicCue),
+                activeMusicCue.Loop);
+        }
+
+        /// <summary>
+        /// 只有 Enter 走到新句子才音效；R／V 重聽刻意不叫，免得同一句被音效轟三次。
+        /// 寫在 story_sfx.json 的每筆 cue 各自比對句子，命中就播，沒命中就安靜。
+        /// </summary>
+        private void UpdateSfx()
+        {
+            if (finished || activeSfx.Count == 0
+                || currentIndex < 0 || currentIndex >= currentLines.Count)
             {
                 return;
             }
 
-            bool inOpening = !finished
-                             && openingMusicEndIndex >= 0
-                             && currentIndex <= openingMusicEndIndex;
-
-            if (inOpening)
+            string? line = currentLines[currentIndex];
+            foreach (StorySfxCue cue in activeSfx)
             {
-                BackgroundMusic.Play(OpeningMusicPath);
-            }
-            else
-            {
-                BackgroundMusic.Stop();
+                if (StorySfx.Matches(cue, line))
+                {
+                    sfxPlayer.Play(cue.Sound, StorySfx.ResolveVolume(cue));
+                }
             }
         }
 
@@ -525,6 +570,7 @@ namespace AccessibleGridGame
             if (disposing)
             {
                 StopVoice();
+                sfxPlayer.Dispose();
             }
 
             base.Dispose(disposing);

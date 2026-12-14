@@ -59,6 +59,8 @@ namespace DevForge
             if (story != null)
             {
                 CheckStory(project, story, results);
+                CheckStoryMusic(project, story, results);
+                CheckStorySfx(project, story, results);
             }
 
             if (maps != null)
@@ -72,6 +74,7 @@ namespace DevForge
                 CheckVoiceFiles(project, story, results);
             }
 
+            CheckCharacter(project, results);
             CheckGit(project, results);
             CheckBuild(project, results);
 
@@ -120,6 +123,8 @@ namespace DevForge
                 return;
             }
 
+            int emptyChapters = 0;
+
             foreach (KeyValuePair<string, JsonNode?> pair in story)
             {
                 string chapter = pair.Key;
@@ -131,7 +136,11 @@ namespace DevForge
 
                 if (array.Count == 0)
                 {
-                    results.Add(Warning(project, $"章節「{chapter}」是空的，遊戲會顯示「劇情尚未撰寫」。", project.StoryPath));
+                    results.Add(Warning(
+                        project,
+                        $"章節「{chapter}」是空的，遊戲會顯示「劇情尚未撰寫」。如果只是佔位，建議在章節名稱後面加「（未撰寫）」，免得玩家以為劇情壞了。",
+                        project.StoryPath));
+                    emptyChapters++;
                     continue;
                 }
 
@@ -197,6 +206,161 @@ namespace DevForge
                     results.Add(Warning(project, $"「{chapter}」有 {teleports} 個傳送指令，遊戲只會採用最後一個。", project.StoryPath));
                 }
             }
+
+            if (emptyChapters > 0)
+            {
+                results.Add(Info(project, $"story.json 有 {emptyChapters} 個空章節，發佈前記得補內容或標成佔位。", project.StoryPath));
+            }
+        }
+
+        /// <summary>
+        /// 劇情配樂健檢：章節是否存在、音樂檔在不在、音量是否 0～1、
+        /// startAt／stopAt 是否真的找得到句子。找不到標記時遊戲會退回合理預設，所以是警告不是錯誤。
+        /// </summary>
+        private static void CheckStoryMusic(ForgeProject project, JsonObject story, List<CheckResult> results)
+        {
+            if (!File.Exists(project.StoryMusicPath))
+            {
+                results.Add(Info(project, "還沒有 story_music.json，所有劇情目前都不配樂（不影響播放）。", project.StoryMusicPath));
+                return;
+            }
+
+            Dictionary<string, StoryMusicCueData> table = project.LoadStoryMusic(out string? error);
+            if (error != null)
+            {
+                results.Add(Error(project, error, project.StoryMusicPath));
+                return;
+            }
+
+            int configured = 0;
+            foreach (KeyValuePair<string, StoryMusicCueData> pair in table)
+            {
+                string chapter = pair.Key;
+                StoryMusicCueData cue = pair.Value;
+
+                if (!story.ContainsKey(chapter))
+                {
+                    results.Add(Warning(project, $"story_music.json 的章節「{chapter}」在 story.json 不存在。", project.StoryMusicPath));
+                }
+
+                JsonArray? array = story[chapter] as JsonArray;
+
+                if (string.IsNullOrWhiteSpace(cue.Music))
+                {
+                    results.Add(Warning(project, $"章節「{chapter}」的配樂資料沒有 music 路徑，等於沒配樂。", project.StoryMusicPath));
+                    continue;
+                }
+
+                configured++;
+                CheckFile(project, cue.Music, $"章節「{chapter}」的背景音樂", results);
+
+                if (cue.Volume.HasValue && (cue.Volume.Value < 0f || cue.Volume.Value > 1f))
+                {
+                    results.Add(Warning(
+                        project,
+                        $"章節「{chapter}」的音量 {cue.Volume.Value} 超出 0～1，遊戲會自動縮到範圍內。",
+                        project.StoryMusicPath));
+                }
+
+                CheckMusicMarker(project, chapter, array, cue.StartAt, "開始", "從頭播", results);
+                CheckMusicMarker(project, chapter, array, cue.StopAt, "停止", "播到結束", results);
+            }
+
+            results.Add(Info(project, $"story_music.json 正常：{configured} 章有配樂。", project.StoryMusicPath));
+        }
+
+        private static void CheckMusicMarker(
+            ForgeProject project,
+            string chapter,
+            JsonArray? array,
+            string? marker,
+            string label,
+            string fallback,
+            List<CheckResult> results)
+        {
+            if (string.IsNullOrWhiteSpace(marker) || array == null)
+            {
+                return;
+            }
+
+            bool found = array.Any(node =>
+                StoryNode.GetText(node).IndexOf(marker, StringComparison.Ordinal) >= 0);
+
+            if (!found)
+            {
+                results.Add(Warning(
+                    project,
+                    $"章節「{chapter}」的{label}標記「{marker}」找不到句子，會退回「{fallback}」。",
+                    project.StoryMusicPath));
+            }
+        }
+
+        /// <summary>
+        /// 劇情音效健檢：章節是否存在、音效檔是否存在、音量倍率是否合理、
+        /// 「哪一句播」的標記是否真的找得到句子。找不到時遊戲只是不播，所以是警告。
+        /// </summary>
+        private static void CheckStorySfx(ForgeProject project, JsonObject story, List<CheckResult> results)
+        {
+            if (!File.Exists(project.StorySfxPath))
+            {
+                results.Add(Info(project, "還沒有 story_sfx.json，劇情句子目前沒有音效（不影響播放）。", project.StorySfxPath));
+                return;
+            }
+
+            Dictionary<string, List<StorySfxCueData>> table = project.LoadStorySfx(out string? error);
+            if (error != null)
+            {
+                results.Add(Error(project, error, project.StorySfxPath));
+                return;
+            }
+
+            int cues = 0;
+            foreach (KeyValuePair<string, List<StorySfxCueData>> pair in table)
+            {
+                string chapter = pair.Key;
+                JsonArray? array = story[chapter] as JsonArray;
+
+                if (!story.ContainsKey(chapter))
+                {
+                    results.Add(Warning(project, $"story_sfx.json 的章節「{chapter}」在 story.json 不存在。", project.StorySfxPath));
+                }
+
+                foreach (StorySfxCueData cue in pair.Value)
+                {
+                    cues++;
+                    if (string.IsNullOrWhiteSpace(cue.Sound))
+                    {
+                        results.Add(Warning(project, $"章節「{chapter}」有一筆音效沒有檔案路徑。", project.StorySfxPath));
+                    }
+                    else
+                    {
+                        CheckFile(project, cue.Sound, $"章節「{chapter}」的句子音效", results);
+                    }
+
+                    if (string.IsNullOrWhiteSpace(cue.Line))
+                    {
+                        results.Add(Warning(project, $"章節「{chapter}」有一筆音效沒指定句子，遊戲不會播它。", project.StorySfxPath));
+                    }
+                    else if (array != null && !array.Any(node =>
+                        StoryNode.GetText(node).IndexOf(cue.Line, StringComparison.Ordinal) >= 0))
+                    {
+                        results.Add(Warning(
+                            project,
+                            $"章節「{chapter}」的音效標記「{cue.Line}」找不到句子，這筆音效不會響。",
+                            project.StorySfxPath));
+                    }
+
+                    if (cue.Volume.HasValue && (cue.Volume.Value < 0f || cue.Volume.Value > 5f))
+                    {
+                        results.Add(Warning(
+                            project,
+                            $"章節「{chapter}」的音效音量 {cue.Volume.Value} 倍超出 0～5，遊戲會自動限縮。",
+                            project.StorySfxPath));
+                    }
+                }
+            }
+
+            results.Add(Info(project, $"story_sfx.json 正常：{cues} 筆句子音效。", project.StorySfxPath));
         }
 
         private static void CheckMaps(ForgeProject project, MapFile maps, JsonObject? story, List<CheckResult> results)
@@ -368,7 +532,73 @@ namespace DevForge
             {
                 CheckFile(project, map.Footstep, $"地圖「{map.Name}」的腳步聲", results);
                 CheckFile(project, map.Music, $"地圖「{map.Name}」的背景音樂", results);
+
+                foreach (EventDef ev in map.Events)
+                {
+                    if (string.IsNullOrWhiteSpace(ev.Sfx))
+                    {
+                        continue;
+                    }
+
+                    CheckFile(project, ev.Sfx, $"地圖「{map.Name}」事件 ({ev.X},{ev.Y}) 的音效", results);
+                    if (ev.SfxVolume.HasValue && (ev.SfxVolume.Value < 0f || ev.SfxVolume.Value > 5f))
+                    {
+                        results.Add(Warning(
+                            project,
+                            $"地圖「{map.Name}」事件 ({ev.X},{ev.Y}) 的音效音量 {ev.SfxVolume.Value} 倍超出 0～5，遊戲會自動限縮。",
+                            project.MapPath));
+                    }
+                }
             }
+        }
+
+        private static readonly string[] SupportedAudioExtensions = { ".mp3", ".wav", ".ogg" };
+
+        /// <summary>
+        /// 角色數值檢查：檔案不存在、姓名／境界空白、負數或 HP 為 0 都會提醒。
+        /// 遊戲讀不到 character.json 時會顯示「未知」，所以在這裡先攔下來。
+        /// </summary>
+        private static void CheckCharacter(ForgeProject project, List<CheckResult> results)
+        {
+            if (!File.Exists(project.CharacterPath))
+            {
+                results.Add(Warning(project, "找不到 character.json，遊戲的角色資訊會顯示「未知」。", project.CharacterPath));
+                return;
+            }
+
+            CharacterData? data = project.LoadCharacter(out string? error);
+            if (data == null)
+            {
+                results.Add(Error(project, error ?? "character.json 無法讀取。", project.CharacterPath));
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(data.Name))
+            {
+                results.Add(Error(project, "character.json 的姓名是空的，角色資訊會一片空白。", project.CharacterPath));
+            }
+
+            if (string.IsNullOrWhiteSpace(data.Realm))
+            {
+                results.Add(Warning(project, "character.json 的境界是空的，建議填開脈、築基或金丹之類。", project.CharacterPath));
+            }
+
+            if (data.Level < 1)
+            {
+                results.Add(Warning(project, $"character.json 的等級是 {data.Level}，看起來像還沒開始修練。", project.CharacterPath));
+            }
+
+            if (data.Hp <= 0)
+            {
+                results.Add(Warning(project, "character.json 的 HP 是 0 或負數，角色一開場就倒給你看。", project.CharacterPath));
+            }
+
+            if (data.Mana < 0 || data.Attack < 0 || data.Defense < 0)
+            {
+                results.Add(Warning(project, "character.json 有負數的靈力、攻擊或防禦，建議改成 0 以上。", project.CharacterPath));
+            }
+
+            results.Add(Info(project, "character.json 正常：" + data.Summary(), project.CharacterPath));
         }
 
         private static void CheckVoiceFiles(ForgeProject project, JsonObject story, List<CheckResult> results)
@@ -414,9 +644,17 @@ namespace DevForge
                 return;
             }
 
-            if (!File.Exists(project.ResolvePath(relativePath)))
+            string fullPath = project.ResolvePath(relativePath);
+            if (!File.Exists(fullPath))
             {
-                results.Add(Warning(project, $"{label} 檔案不存在：{relativePath}", project.ResolvePath(relativePath)));
+                results.Add(Warning(project, $"{label} 檔案不存在：{relativePath}", fullPath));
+                return;
+            }
+
+            string extension = Path.GetExtension(relativePath).ToLowerInvariant();
+            if (!SupportedAudioExtensions.Contains(extension))
+            {
+                results.Add(Warning(project, $"{label} 的副檔名「{extension}」可能不支援（遊戲目前吃 mp3、wav、ogg）。", fullPath));
             }
         }
 

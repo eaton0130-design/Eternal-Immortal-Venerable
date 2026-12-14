@@ -19,6 +19,14 @@
     <None Update="story.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- 劇情配樂表：跟 story.json 一起進輸出目錄，改歌不用重新編譯 -->
+    <None Update="story_music.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 劇情音效表：音樂管背景，這張管句子等級的短音效，兩者互不干擾 -->
+    <None Update="story_sfx.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="map.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

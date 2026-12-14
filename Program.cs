@@ -270,7 +270,8 @@ namespace AccessibleGridGame
 
         private void StartStory(string chapter, bool returnToMap)
         {
-            // 進劇情先關掉地圖音樂；第一段會由 StoryView 自己接開場音樂。
+            // 進劇情先關掉地圖音樂；StoryView 會照 story_music.json 接手這章的配樂。
+            // 播完後 OnStoryCompleted 再呼叫 mapView.Activate()，地圖音樂無縫接回來。
             BackgroundMusic.Stop();
             storyReturnToMap = returnToMap;
             SwitchTo(storyView);

@@ -30,7 +30,7 @@ namespace DevForge
             AccessibleRole = AccessibleRole.Pane;
             AccessibleName = "地圖格子";
             AccessibleDescription =
-                "方向鍵移動。W 切換牆壁，E 編輯事件，L 編輯地點，T 設為起點，G 跳到座標，D 事件雷達，Delete 清除格子。";
+                "方向鍵移動。W 切換牆壁，E 編輯事件，L 編輯地點，T 設為起點，G 跳到座標，D 事件雷達，M 背景音樂，F 腳步聲，P 地圖屬性，I 播報地圖資訊，Delete 清除格子。";
         }
 
         [Browsable(false)]

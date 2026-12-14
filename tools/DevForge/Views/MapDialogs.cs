@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -198,12 +199,14 @@ namespace DevForge
         }
     }
 
-    /// <summary>地圖事件編輯：章節、提示、自動觸發、訊息、獎勵、傳送。</summary>
+    /// <summary>地圖事件編輯：章節、提示、觸發方式（踩到自動／按 Enter）、訊息、獎勵、傳送。</summary>
     internal sealed class EventEditDialog : Form
     {
         private readonly ComboBox chapterCombo;
         private readonly TextBox hintBox;
-        private readonly CheckBox autoCheck;
+        private readonly TextBox sfxBox;
+        private readonly NumericUpDown sfxVolumeBox;
+        private readonly ComboBox triggerModeCombo;
         private readonly TextBox messageBox;
         private readonly TextBox playedMessageBox;
         private readonly TextBox itemBox;
@@ -213,9 +216,16 @@ namespace DevForge
         private readonly Label playedTeleportLabel;
         private readonly IReadOnlyList<string> mapNames;
         private readonly EventDef working;
+        private readonly ForgeProject project;
 
-        private EventEditDialog(EventDef source, IReadOnlyList<string> chapters, IReadOnlyList<string> mapNames, string title)
+        private EventEditDialog(
+            ForgeProject project,
+            EventDef source,
+            IReadOnlyList<string> chapters,
+            IReadOnlyList<string> mapNames,
+            string title)
         {
+            this.project = project;
             working = source.Clone();
             this.mapNames = mapNames;
 
@@ -226,14 +236,14 @@ namespace DevForge
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(566, 610);
+            ClientSize = new Size(566, 686);
 
             // 基本
             var basic = new GroupBox
             {
                 Text = "基本設定",
                 Location = new Point(12, 8),
-                Size = new Size(528, 218),
+                Size = new Size(528, 340),
                 Font = Ui.BaseFont,
                 AccessibleName = "基本設定"
             };
@@ -254,32 +264,62 @@ namespace DevForge
             hintBox.Text = working.Hint ?? "";
             basic.Controls.Add(hintBox);
 
-            autoCheck = new CheckBox
-            {
-                Text = "自動觸發（走過去就播，不用按 Enter）",
-                Location = new Point(16, 82),
-                AutoSize = true,
-                Font = Ui.BaseFont,
-                Checked = working.AutoTrigger,
-                AccessibleName = "自動觸發"
-            };
-            basic.Controls.Add(autoCheck);
+            basic.Controls.Add(Fields.Text("觸發方式（下拉選，兩選一）", 16, 76, 480));
+            triggerModeCombo = Fields.Combo("觸發方式", 16, 76, 484);
+            triggerModeCombo.Items.Add("踩到這格就自動觸發（不用按 Enter）");
+            triggerModeCombo.Items.Add("走到這格後，按 Enter 才觸發");
+            triggerModeCombo.SelectedIndex = working.AutoTrigger ? 0 : 1;
+            triggerModeCombo.AccessibleDescription =
+                "踩到自動觸發適合一定要經過的劇情；按 Enter 才觸發適合家具、可選互動，避免玩家踩到就被劇情轟炸";
+            basic.Controls.Add(triggerModeCombo);
 
-            basic.Controls.Add(Fields.Text("對話訊息（只說話、不播章節）", 16, 110, 480));
-            messageBox = Fields.Input("對話訊息", 16, 132, 484);
+            basic.Controls.Add(Fields.Text("對話訊息（只說話、不播章節）", 16, 134, 480));
+            messageBox = Fields.Input("對話訊息", 16, 134, 484);
             messageBox.Text = working.Message ?? "";
             basic.Controls.Add(messageBox);
 
-            basic.Controls.Add(Fields.Text("章節播完後的訊息（例如「桌上已經空了」）", 16, 166, 480));
-            playedMessageBox = Fields.Input("章節播完後的訊息", 16, 188, 484);
+            basic.Controls.Add(Fields.Text("章節播完後的訊息（例如「桌上已經空了」）", 16, 190, 480));
+            playedMessageBox = Fields.Input("章節播完後的訊息", 16, 190, 484);
             playedMessageBox.Text = working.PlayedMessage ?? "";
             basic.Controls.Add(playedMessageBox);
+
+            basic.Controls.Add(Fields.Text("事件音效（上山、下山、推門…留空 = 安靜）", 16, 248, 300));
+            sfxBox = Fields.Input("事件音效檔", 16, 272, 300);
+            sfxBox.Text = working.Sfx ?? "";
+            basic.Controls.Add(sfxBox);
+
+            var browseSfx = new Button
+            {
+                Text = "瀏覽…",
+                Location = new Point(324, 294),
+                Size = new Size(84, 28),
+                Font = Ui.BaseFont,
+                AccessibleName = "瀏覽事件音效檔",
+                AccessibleDescription = "挑選 wav、mp3 或 ogg，會自動轉成專案相對路徑"
+            };
+            browseSfx.Click += (_, _) => BrowseSfx();
+            basic.Controls.Add(browseSfx);
+
+            basic.Controls.Add(Fields.Text("音量倍率（100 = 原音量）", 420, 248, 104));
+            sfxVolumeBox = new NumericUpDown
+            {
+                Location = new Point(420, 296),
+                Size = new Size(100, 28),
+                Font = Ui.BaseFont,
+                Minimum = 0,
+                Maximum = 500,
+                DecimalPlaces = 0,
+                Value = (decimal)Math.Clamp((working.SfxVolume ?? 1f) * 100f, 0f, 500f),
+                AccessibleName = "事件音效音量倍率",
+                AccessibleDescription = "100 是原音量，太小聲可以拉到 200 或 300"
+            };
+            basic.Controls.Add(sfxVolumeBox);
 
             // 獎勵
             var reward = new GroupBox
             {
                 Text = "獎勵與解鎖",
-                Location = new Point(12, 234),
+                Location = new Point(12, 356),
                 Size = new Size(528, 102),
                 Font = Ui.BaseFont,
                 AccessibleName = "獎勵與解鎖"
@@ -316,7 +356,7 @@ namespace DevForge
             var teleport = new GroupBox
             {
                 Text = "傳送",
-                Location = new Point(12, 344),
+                Location = new Point(12, 466),
                 Size = new Size(528, 166),
                 Font = Ui.BaseFont,
                 AccessibleName = "傳送"
@@ -454,6 +494,7 @@ namespace DevForge
 
         public static EventDef? Edit(
             IWin32Window owner,
+            ForgeProject project,
             EventDef source,
             IReadOnlyList<string> chapters,
             IReadOnlyList<string> mapNames)
@@ -462,8 +503,39 @@ namespace DevForge
                 ? $"新增事件（X {source.X}，Y {source.Y}）"
                 : $"編輯事件（X {source.X}，Y {source.Y}）";
 
-            using var dialog = new EventEditDialog(source, chapters, mapNames, title);
+            using var dialog = new EventEditDialog(project, source, chapters, mapNames, title);
             return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Result : null;
+        }
+
+        private void BrowseSfx()
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Title = "選擇事件音效",
+                Filter = "音訊檔|*.wav;*.mp3;*.ogg|所有檔案|*.*",
+                CheckFileExists = true,
+                Multiselect = false,
+                InitialDirectory = Directory.Exists(project.RootDirectory)
+                    ? project.RootDirectory
+                    : Environment.CurrentDirectory
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                return;
+            }
+
+            try
+            {
+                string relative = Path.GetRelativePath(project.RootDirectory, dialog.FileName);
+                sfxBox.Text = relative.StartsWith("..", StringComparison.Ordinal)
+                    ? dialog.FileName
+                    : relative.Replace('\\', '/');
+            }
+            catch
+            {
+                sfxBox.Text = dialog.FileName;
+            }
         }
 
         private void UpdateTeleportLabels()
@@ -480,10 +552,12 @@ namespace DevForge
         {
             working.Chapter = chapterCombo.SelectedIndex <= 0 ? null : chapterCombo.SelectedItem?.ToString();
             working.Hint = EmptyToNull(hintBox.Text);
-            working.AutoTrigger = autoCheck.Checked;
+            working.AutoTrigger = triggerModeCombo.SelectedIndex == 0;
             working.Message = EmptyToNull(messageBox.Text);
             working.PlayedMessage = EmptyToNull(playedMessageBox.Text);
             working.GiveItem = EmptyToNull(itemBox.Text);
+            working.Sfx = EmptyToNull(sfxBox.Text);
+            working.SfxVolume = (float)sfxVolumeBox.Value / 100f;
             working.UnlockBag = bagCheck.Checked;
             working.UnlockEquipment = equipCheck.Checked;
             Result = working;
@@ -565,6 +639,368 @@ namespace DevForge
             }
 
             return ((int)dialog.widthBox.Value, (int)dialog.heightBox.Value);
+        }
+    }
+
+    /// <summary>地圖屬性編輯的結果；MapEditorView 拿到後負責套用與清掉超出範圍的資料。</summary>
+    internal sealed class MapPropertiesResult
+    {
+        public string Name { get; set; } = "";
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public int StartX { get; set; }
+        public int StartY { get; set; }
+        public string? Music { get; set; }
+        public string? Footstep { get; set; }
+        public bool TrimOutOfBounds { get; set; }
+        public int TrimmedWalls { get; set; }
+        public int TrimmedLocations { get; set; }
+        public int TrimmedEvents { get; set; }
+        public bool StartAdjusted { get; set; }
+    }
+
+    /// <summary>
+    /// 地圖屬性：名稱、尺寸、起點、背景音樂、腳步聲。
+    /// 以前這些只能開 map.json 手改，現在一個對話框解決。
+    /// </summary>
+    internal sealed class MapPropertiesDialog : Form
+    {
+        private readonly ForgeProject project;
+        private readonly MapDef source;
+        private readonly IReadOnlyList<string> otherNames;
+        private readonly TextBox nameBox;
+        private readonly NumericUpDown widthBox;
+        private readonly NumericUpDown heightBox;
+        private readonly NumericUpDown startXBox;
+        private readonly NumericUpDown startYBox;
+        private readonly TextBox musicBox;
+        private readonly TextBox footstepBox;
+
+        private MapPropertiesDialog(MapDef source, IReadOnlyList<string> otherNames, ForgeProject project)
+        {
+            this.source = source;
+            this.otherNames = otherNames;
+            this.project = project;
+
+            Text = $"地圖屬性：{source.Name}";
+            Font = Ui.BaseFont;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MinimizeBox = false;
+            MaximizeBox = false;
+            ShowInTaskbar = false;
+            ClientSize = new Size(600, 548);
+
+            Controls.Add(Fields.Text("地圖名稱（傳送指令靠這個名字找人，改了要順便改傳送）", 16, 8, 560));
+            nameBox = Fields.Input("地圖名稱", 16, 32, 520);
+            nameBox.Text = source.Name;
+            Controls.Add(nameBox);
+
+            var shape = new GroupBox
+            {
+                Text = "尺寸與起點",
+                Location = new Point(12, 76),
+                Size = new Size(570, 150),
+                Font = Ui.BaseFont,
+                AccessibleName = "尺寸與起點"
+            };
+
+            shape.Controls.Add(Fields.Text("寬度（X）", 20, 24, 120));
+            widthBox = Fields.Number("地圖寬度", 20, 48, 2, 200, source.Width);
+            shape.Controls.Add(widthBox);
+
+            shape.Controls.Add(Fields.Text("高度（Y）", 148, 24, 120));
+            heightBox = Fields.Number("地圖高度", 148, 48, 2, 200, source.Height);
+            shape.Controls.Add(heightBox);
+
+            shape.Controls.Add(Fields.Text("起點 X", 276, 24, 120));
+            startXBox = Fields.Number("起點 X 座標", 276, 48, 0, 199, source.Start.X);
+            shape.Controls.Add(startXBox);
+
+            shape.Controls.Add(Fields.Text("起點 Y", 404, 24, 120));
+            startYBox = Fields.Number("起點 Y 座標", 404, 48, 0, 199, source.Start.Y);
+            shape.Controls.Add(startYBox);
+
+            shape.Controls.Add(new Label
+            {
+                Text = "縮小地圖時，超出範圍的牆壁、地點與事件會先詢問是否自動移除。起點若落在牆上會自動挪到最近的空地。",
+                Location = new Point(20, 96),
+                Size = new Size(528, 40),
+                Font = Ui.BaseFont,
+                ForeColor = Color.DimGray
+            });
+
+            Controls.Add(shape);
+
+            var audio = new GroupBox
+            {
+                Text = "音效",
+                Location = new Point(12, 236),
+                Size = new Size(570, 200),
+                Font = Ui.BaseFont,
+                AccessibleName = "音效"
+            };
+
+            audio.Controls.Add(Fields.Text("背景音樂（留空 = 安靜）", 20, 22, 200));
+            musicBox = Fields.Input("背景音樂路徑", 20, 46, 390);
+            musicBox.Text = source.Music ?? "";
+            audio.Controls.Add(musicBox);
+
+            var browseMusic = new Button
+            {
+                Text = "瀏覽…",
+                Location = new Point(420, 44),
+                Size = new Size(110, 32),
+                Font = Ui.BaseFont,
+                AccessibleName = "瀏覽背景音樂",
+                AccessibleDescription = "用檔案對話框挑選 mp3、wav 或 ogg"
+            };
+            browseMusic.Click += (_, _) => BrowseInto(musicBox, "選擇背景音樂", "音訊檔|*.mp3;*.wav;*.ogg|所有檔案|*.*");
+            audio.Controls.Add(browseMusic);
+
+            audio.Controls.Add(new Label
+            {
+                Text = "路徑相對於專案根目錄，所以打 music/music_1.mp3 就好；空白代表這張地圖不播音樂。",
+                Location = new Point(20, 78),
+                Size = new Size(520, 24),
+                Font = Ui.BaseFont,
+                ForeColor = Color.DimGray
+            });
+
+            audio.Controls.Add(Fields.Text("腳步聲（留空 = 沒有腳步聲）", 20, 104, 260));
+            footstepBox = Fields.Input("腳步聲路徑", 20, 128, 390);
+            footstepBox.Text = source.Footstep ?? "";
+            audio.Controls.Add(footstepBox);
+
+            var browseFootstep = new Button
+            {
+                Text = "瀏覽…",
+                Location = new Point(420, 126),
+                Size = new Size(110, 32),
+                Font = Ui.BaseFont,
+                AccessibleName = "瀏覽腳步聲",
+                AccessibleDescription = "用檔案對話框挑選 ogg、wav 或 mp3"
+            };
+            browseFootstep.Click += (_, _) => BrowseInto(footstepBox, "選擇腳步聲", "音訊檔|*.ogg;*.wav;*.mp3|所有檔案|*.*");
+            audio.Controls.Add(browseFootstep);
+
+            audio.Controls.Add(new Label
+            {
+                Text = "只寫檔名（例如 footstep01.ogg）也可以，遊戲會自己到 sounds 與 sounds/footsteps 找。",
+                Location = new Point(20, 160),
+                Size = new Size(520, 24),
+                Font = Ui.BaseFont,
+                ForeColor = Color.DimGray
+            });
+
+            Controls.Add(audio);
+
+            var ok = new Button
+            {
+                Text = "確定(&O)",
+                Location = new Point(368, 492),
+                Size = new Size(96, 34),
+                Font = Ui.BaseFont,
+                AccessibleName = "確定"
+            };
+            ok.Click += (_, _) => Confirm();
+
+            var cancel = new Button
+            {
+                Text = "取消(&C)",
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(474, 492),
+                Size = new Size(96, 34),
+                Font = Ui.BaseFont,
+                AccessibleName = "取消"
+            };
+
+            Controls.Add(ok);
+            Controls.Add(cancel);
+            AcceptButton = ok;
+            CancelButton = cancel;
+            ActiveControl = nameBox;
+        }
+
+        public MapPropertiesResult? Result { get; private set; }
+
+        public static MapPropertiesResult? Edit(
+            IWin32Window owner,
+            MapDef source,
+            IReadOnlyList<string> otherNames,
+            ForgeProject project)
+        {
+            using var dialog = new MapPropertiesDialog(source, otherNames, project);
+            return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Result : null;
+        }
+
+        private void BrowseInto(TextBox target, string title, string filter)
+        {
+            using var dialog = new OpenFileDialog
+            {
+                Title = title,
+                Filter = filter,
+                InitialDirectory = Directory.Exists(project.RootDirectory)
+                    ? project.RootDirectory
+                    : Environment.CurrentDirectory,
+                CheckFileExists = true,
+                Multiselect = false
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                return;
+            }
+
+            target.Text = ToRelative(dialog.FileName);
+        }
+
+        private string ToRelative(string path)
+        {
+            try
+            {
+                string relative = Path.GetRelativePath(project.RootDirectory, path);
+                return relative.StartsWith("..", StringComparison.Ordinal)
+                    ? path
+                    : relative.Replace('\\', '/');
+            }
+            catch
+            {
+                return path;
+            }
+        }
+
+        private void Confirm()
+        {
+            string name = nameBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                Ui.Info(this, "缺少名稱", "地圖一定要有名稱。");
+                nameBox.Focus();
+                return;
+            }
+
+            if (otherNames.Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                Ui.Info(this, "名稱重複", $"已經有另一張地圖叫「{name}」，請換一個名字。");
+                nameBox.Focus();
+                return;
+            }
+
+            int width = (int)widthBox.Value;
+            int height = (int)heightBox.Value;
+            int startX = (int)startXBox.Value;
+            int startY = (int)startYBox.Value;
+
+            int wallsOut = source.Walls.Count(w => w.X >= width || w.Y >= height || w.X < 0 || w.Y < 0);
+            int locationsOut = source.Locations.Count(l => l.X >= width || l.Y >= height || l.X < 0 || l.Y < 0);
+            int eventsOut = source.Events.Count(e => e.X >= width || e.Y >= height || e.X < 0 || e.Y < 0);
+
+            bool trim = false;
+            if (wallsOut + locationsOut + eventsOut > 0)
+            {
+                string message = $"新尺寸 {width} × {height} 會讓以下資料超出範圍：\n"
+                                 + $"牆壁 {wallsOut} 格、地點 {locationsOut} 個、事件 {eventsOut} 個。\n\n"
+                                 + "按「是」自動移除它們，按「否」回到對話框再改。";
+
+                if (!Ui.Confirm(this, "超出範圍的資料", message))
+                {
+                    return;
+                }
+
+                trim = true;
+            }
+
+            bool adjusted = false;
+            startX = Math.Clamp(startX, 0, width - 1);
+            startY = Math.Clamp(startY, 0, height - 1);
+            if (IsKeptWall(startX, startY, width, height, trim))
+            {
+                for (int y = 0; y < height && !adjusted; y++)
+                {
+                    for (int x = 0; x < width && !adjusted; x++)
+                    {
+                        if (!IsKeptWall(x, y, width, height, trim))
+                        {
+                            startX = x;
+                            startY = y;
+                            adjusted = true;
+                        }
+                    }
+                }
+            }
+            else if (startX != (int)startXBox.Value || startY != (int)startYBox.Value)
+            {
+                adjusted = true;
+            }
+
+            string? music = NormalizePath(musicBox.Text);
+            string? footstep = NormalizePath(footstepBox.Text);
+
+            if (!ConfirmExists(music, "背景音樂", musicBox))
+            {
+                return;
+            }
+
+            if (!ConfirmExists(footstep, "腳步聲", footstepBox))
+            {
+                return;
+            }
+
+            Result = new MapPropertiesResult
+            {
+                Name = name,
+                Width = width,
+                Height = height,
+                StartX = startX,
+                StartY = startY,
+                Music = music,
+                Footstep = footstep,
+                TrimOutOfBounds = trim,
+                TrimmedWalls = trim ? wallsOut : 0,
+                TrimmedLocations = trim ? locationsOut : 0,
+                TrimmedEvents = trim ? eventsOut : 0,
+                StartAdjusted = adjusted
+            };
+            DialogResult = DialogResult.OK;
+        }
+
+        private bool ConfirmExists(string? relativePath, string label, TextBox box)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath))
+            {
+                return true;
+            }
+
+            if (File.Exists(project.ResolvePath(relativePath)))
+            {
+                return true;
+            }
+
+            if (Ui.Confirm(this, $"{label}找不到", $"找不到檔案：\n{relativePath}\n\n仍然要儲存這個路徑嗎？（之後補檔案也可以）"))
+            {
+                return true;
+            }
+
+            box.Focus();
+            return false;
+        }
+
+        private bool IsKeptWall(int x, int y, int width, int height, bool trim)
+        {
+            bool inside = x >= 0 && y >= 0 && x < width && y < height;
+            if (trim && !inside)
+            {
+                return false;
+            }
+
+            return source.IsWall(x, y);
+        }
+
+        private static string? NormalizePath(string text)
+        {
+            string trimmed = text.Trim().Replace('\\', '/');
+            return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
         }
     }
 }

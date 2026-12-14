@@ -68,6 +68,11 @@ namespace AccessibleGridGame
         public string GiveItem { get; set; } = "";
         public bool UnlockBag { get; set; }
         public bool UnlockEquipment { get; set; }
+
+        // 事件觸發時的音效：上山、下山、推門、拿劍都可以各都有自己的聲音。
+        // SfxVolume 是倍率（1 為原音量），留空用 1；寫在 map.json 而不是 C# 裡。
+        public string Sfx { get; set; } = "";
+        public float? SfxVolume { get; set; }
     }
 
     /// <summary>
@@ -84,6 +89,7 @@ namespace AccessibleGridGame
         // 自動事件（走進去就觸發）在同一執行期間只播一次，避免來回走動被同一段劇情轟炸。
         private readonly HashSet<string> autoTriggeredChapters = new HashSet<string>();
         private readonly SoundEffectPlayer footsteps = new SoundEffectPlayer();
+        private readonly SoundEffectPlayer eventSfx = new SoundEffectPlayer();
         private readonly Label lblStatus;
         private readonly Label lblHint;
 
@@ -418,6 +424,7 @@ namespace AccessibleGridGame
             if (disposing)
             {
                 footsteps.Dispose();
+                eventSfx.Dispose();
             }
 
             base.Dispose(disposing);
@@ -617,6 +624,26 @@ namespace AccessibleGridGame
         }
 
         /// <summary>
+        /// 事件音效只在实际發生動作時播：上山、下山、進門、開劇情各一次。
+        /// 音效不叫 NVDA 閉嘴，所以會跟著播報一起響；檔案不存在就安靜跳過。
+        /// </summary>
+        private void PlayEventSfx(MapEvent mapEvent)
+        {
+            if (string.IsNullOrWhiteSpace(mapEvent.Sfx))
+            {
+                return;
+            }
+
+            float volume = mapEvent.SfxVolume ?? 1f;
+            if (float.IsNaN(volume))
+            {
+                volume = 1f;
+            }
+
+            eventSfx.Play(mapEvent.Sfx, Math.Clamp(volume, 0f, 5f));
+        }
+
+        /// <summary>
         /// 走進自動事件格（例如木屋）就直接觸發，不必按 Enter。
         /// 同一章節在一次執行期間只自動觸發一次，避免在格子裡來回走動被同一段劇情轟炸。
         /// </summary>
@@ -635,6 +662,7 @@ namespace AccessibleGridGame
                     return false;
                 }
 
+                PlayEventSfx(mapEvent);
                 EnterMap(mapEvent.Teleport.Map, mapEvent.Teleport.X, mapEvent.Teleport.Y, mapEvent.Teleport.Announcement);
                 Activate();
                 return true;
@@ -648,6 +676,7 @@ namespace AccessibleGridGame
                 return false;
             }
 
+            PlayEventSfx(mapEvent);
             StoryRequested?.Invoke(mapEvent.Chapter);
             return true;
         }
@@ -673,14 +702,30 @@ namespace AccessibleGridGame
                 return;
             }
 
+            bool played = HasPlayedChapter(mapEvent);
+
             // 床、椅子這種一句話互動
             if (IsMessageOnly(mapEvent))
             {
+                PlayEventSfx(mapEvent);
                 Say(mapEvent.Message);
                 return;
             }
 
-            bool played = HasPlayedChapter(mapEvent);
+            // 自動事件抵達時已經播過音效；同格再按 Enter 只給提示，不重複響。
+            // 播完劇情後按 Enter 進屋是另一個動作，開門聲照樣要播。
+            if (mapEvent.AutoTrigger && !(played && mapEvent.PlayedTeleport != null))
+            {
+                string autoHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
+                Say(played
+                    ? $"{autoHint}。這裡的劇情已經看過了。"
+                    : $"{autoHint}。走進這一格會自動開始劇情。");
+                return;
+            }
+
+            // 真正發生動作才播：開門、開劇情、拿東西都算。
+            PlayEventSfx(mapEvent);
+
             if (played)
             {
                 // 章節播過後：若可進屋（木屋）就開門，否則顯示「已拿過／已看過」的訊息。

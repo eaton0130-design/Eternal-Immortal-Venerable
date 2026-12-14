@@ -19,15 +19,27 @@ namespace DevForge
         private readonly Label lineInfo;
         private readonly Panel editPanel;
         private readonly TextBox editBox;
+        private readonly Label musicInfo;
+        private readonly Label sfxInfo;
 
         private readonly List<string> chapterKeys = new List<string>();
         private JsonObject? story;
+        private Dictionary<string, StoryMusicCueData> musicTable =
+            new Dictionary<string, StoryMusicCueData>(StringComparer.Ordinal);
+        private Dictionary<string, List<StorySfxCueData>> sfxTable =
+            new Dictionary<string, List<StorySfxCueData>>(StringComparer.Ordinal);
         private bool dirty;
+        private bool musicDirty;
+        private bool sfxDirty;
         private int editingIndex = -1;
 
         public StoryEditorView(ForgeForm host) : base(host, "劇情編輯")
         {
             chapterInfo = Ui.Label("章節", 28, true);
+            musicInfo = Ui.Label("配樂：無", 28);
+            musicInfo.AccessibleName = "本章配樂狀態";
+            sfxInfo = Ui.Label("音效：無", 28);
+            sfxInfo.AccessibleName = "本章音效狀態";
             chapterList = Ui.ListBox("章節清單", "上下鍵選擇章節，Enter 跳到句子清單");
             chapterList.SelectedIndexChanged += (_, _) =>
             {
@@ -46,6 +58,8 @@ namespace DevForge
             chapterButtons.Controls.Add(Ui.Button("新增章節", "新增章節", "在 story.json 新增一個章節", (_, _) => AddChapter()));
             chapterButtons.Controls.Add(Ui.Button("重新命名", "重新命名章節", "重新命名目前選取的章節", (_, _) => RenameChapter()));
             chapterButtons.Controls.Add(Ui.Button("刪除章節", "刪除章節", "刪除目前選取的章節（會先確認）", (_, _) => DeleteChapter()));
+            chapterButtons.Controls.Add(Ui.Button("配樂… (B)", "章節配樂", "設定目前章節的背景音樂、開始句、結束句與音量", (_, _) => EditMusic()));
+            chapterButtons.Controls.Add(Ui.Button("音效… (S)", "章節音效", "設定目前章節哪些句子要播音效、各自的音量", (_, _) => EditSfx()));
 
             var leftPanel = new Panel
             {
@@ -55,11 +69,28 @@ namespace DevForge
             };
             leftPanel.Controls.Add(chapterList);
             leftPanel.Controls.Add(chapterButtons);
+            leftPanel.Controls.Add(musicInfo);
+            leftPanel.Controls.Add(sfxInfo);
             leftPanel.Controls.Add(chapterInfo);
 
             lineInfo = Ui.Label("句子", 28, true);
             lineList = Ui.ListBox("句子清單", "Enter 編輯，Space 朗讀，Delete 刪除");
             Ui.EnableActivateKey(chapterList, () => lineList.Focus());
+            chapterList.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode == Keys.B)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    EditMusic();
+                }
+                else if (e.KeyCode == Keys.S)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    EditSfx();
+                }
+            };
             lineList.KeyDown += OnLineKeyDown;
             lineList.SelectedIndexChanged += (_, _) => UpdateLineInfo();
 
@@ -134,7 +165,7 @@ namespace DevForge
             Controls.Add(leftPanel);
         }
 
-        public override bool HasUnsavedChanges => dirty;
+        public override bool HasUnsavedChanges => dirty || musicDirty || sfxDirty;
 
         public override void FocusFirst()
         {
@@ -149,13 +180,13 @@ namespace DevForge
             }
             else
             {
-                Host.SetStatus($"劇情編輯：{chapterKeys.Count} 章。Ctrl+S 儲存。");
+                Host.SetStatus($"劇情編輯：{chapterKeys.Count} 章，{musicTable.Count} 章有配樂，{sfxTable.Count} 章有音效。B 設配樂，S 設音效，Ctrl+S 儲存。");
             }
         }
 
         public override void OnRefresh()
         {
-            if (dirty && !Ui.Confirm(this, "重新載入", "目前有未儲存的變更，重新載入會放棄它們。要繼續嗎？"))
+            if (HasUnsavedChanges && !Ui.Confirm(this, "重新載入", "目前有未儲存的變更，重新載入會放棄它們。要繼續嗎？"))
             {
                 return;
             }
@@ -172,22 +203,55 @@ namespace DevForge
                 return;
             }
 
-            if (!dirty)
+            if (!dirty && !musicDirty && !sfxDirty)
             {
                 Host.Announce("沒有需要儲存的變更。");
                 return;
             }
 
-            string? backup = Host.Project.Backup(Host.Project.StoryPath);
-            if (!Host.Project.SaveStory(story, out string? error))
+            var notes = new List<string>();
+
+            if (dirty)
             {
-                Host.Announce("儲存 story.json 失敗：" + error);
-                return;
+                string? backup = Host.Project.Backup(Host.Project.StoryPath);
+                if (!Host.Project.SaveStory(story, out string? error))
+                {
+                    Host.Announce("儲存 story.json 失敗：" + error);
+                    return;
+                }
+
+                notes.Add($"劇情已儲存，共 {chapterKeys.Count} 章" + (backup != null ? "，舊檔已備份" : ""));
+                dirty = false;
             }
 
-            dirty = false;
+            if (musicDirty)
+            {
+                string? backup = Host.Project.Backup(Host.Project.StoryMusicPath);
+                if (!Host.Project.SaveStoryMusic(musicTable, out string? error))
+                {
+                    Host.Announce("儲存 story_music.json 失敗：" + error + "。劇情本身已經存好了。");
+                    return;
+                }
+
+                notes.Add($"配樂已儲存，共 {musicTable.Count} 章有設定" + (backup != null ? "，舊檔已備份" : ""));
+                musicDirty = false;
+            }
+
+            if (sfxDirty)
+            {
+                string? backup = Host.Project.Backup(Host.Project.StorySfxPath);
+                if (!Host.Project.SaveStorySfx(sfxTable, out string? error))
+                {
+                    Host.Announce("儲存 story_sfx.json 失敗：" + error + "。前面的變更已經存好了。");
+                    return;
+                }
+
+                notes.Add($"音效已儲存，共 {sfxTable.Count} 章有設定" + (backup != null ? "，舊檔已備份" : ""));
+                sfxDirty = false;
+            }
+
             UpdateChapterInfo();
-            Host.Announce($"劇情已儲存，共 {chapterKeys.Count} 章。" + (backup != null ? "舊檔已備份。" : ""));
+            Host.Announce(string.Join("。", notes) + "。");
         }
 
         private void LoadStory()
@@ -199,9 +263,23 @@ namespace DevForge
                 return;
             }
 
+            musicTable = Host.Project.LoadStoryMusic(out string? musicError);
+            if (musicError != null)
+            {
+                Host.Announce(musicError + " 配樂設定先當作空白。");
+            }
+
+            sfxTable = Host.Project.LoadStorySfx(out string? sfxError);
+            if (sfxError != null)
+            {
+                Host.Announce(sfxError + " 音效設定先當作空白。");
+            }
+
             dirty = false;
+            musicDirty = false;
+            sfxDirty = false;
             RefreshChapters(0);
-            Host.SetStatus($"劇情已載入：{chapterKeys.Count} 章。Enter 編輯句子，Ctrl+S 儲存。");
+            Host.SetStatus($"劇情已載入：{chapterKeys.Count} 章，{musicTable.Count} 章有配樂，{sfxTable.Count} 章有音效。Enter 編輯句子，B 設配樂，S 設音效，Ctrl+S 儲存。");
         }
 
         private void RefreshChapters(int select)
@@ -238,6 +316,9 @@ namespace DevForge
 
         private void LoadChapter(int index)
         {
+            UpdateMusicInfo();
+            UpdateSfxInfo();
+
             if (story == null || index < 0 || index >= chapterKeys.Count)
             {
                 lineList.Items.Clear();
@@ -255,7 +336,8 @@ namespace DevForge
             lineList.Items.Clear();
             for (int i = 0; i < array.Count; i++)
             {
-                lineList.Items.Add($"{i + 1}. {StoryNode.Describe(array[i])}");
+                JsonNode? node = array[i];
+                lineList.Items.Add($"{i + 1}. {StoryNode.Describe(node)}{SfxTag(chapter, StoryNode.GetText(node))}");
             }
             lineList.EndUpdate();
 
@@ -280,7 +362,194 @@ namespace DevForge
 
         private void UpdateChapterInfo()
         {
-            chapterInfo.Text = dirty ? "章節（＊尚未儲存）" : "章節";
+            chapterInfo.Text = dirty || musicDirty || sfxDirty ? "章節（＊尚未儲存）" : "章節";
+        }
+
+        /// <summary>B 鍵／按鈕：為目前章節挑配樂。句子直接從本章清單下拉，不用手打標記。</summary>
+        private void EditMusic()
+        {
+            string chapter = CurrentChapter;
+            if (string.IsNullOrEmpty(chapter))
+            {
+                Host.Announce("請先選一個章節。");
+                return;
+            }
+
+            var lines = new List<string>();
+            JsonArray? array = CurrentArray;
+            if (array != null)
+            {
+                foreach (JsonNode? node in array)
+                {
+                    if (StoryNode.TryGetTeleport(node, out _))
+                    {
+                        continue;
+                    }
+
+                    string text = StoryNode.GetText(node);
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        lines.Add(text);
+                    }
+                }
+            }
+
+            musicTable.TryGetValue(chapter, out StoryMusicCueData? existing);
+            StoryMusicDialogResult? result = StoryMusicDialog.Edit(
+                this, Host.Project, chapter, lines, existing?.Clone());
+
+            if (result == null)
+            {
+                return;
+            }
+
+            if (result.Remove)
+            {
+                if (musicTable.Remove(chapter))
+                {
+                    musicDirty = true;
+                    UpdateMusicInfo();
+                    UpdateChapterInfo();
+                    Host.Announce($"已移除「{chapter}」的配樂，記得按 Ctrl+S 儲存。");
+                }
+                return;
+            }
+
+            if (result.Cue == null)
+            {
+                return;
+            }
+
+            musicTable[chapter] = result.Cue;
+            musicDirty = true;
+            UpdateMusicInfo();
+            UpdateChapterInfo();
+            Host.Announce($"「{chapter}」的配樂：{result.Cue.Summary()}。記得按 Ctrl+S 儲存。");
+        }
+
+        private void UpdateMusicInfo()
+        {
+            string chapter = CurrentChapter;
+            if (string.IsNullOrEmpty(chapter))
+            {
+                musicInfo.Text = "配樂：無（請先選章節）";
+                musicInfo.AccessibleDescription = musicInfo.Text;
+                return;
+            }
+
+            musicInfo.Text = musicTable.TryGetValue(chapter, out StoryMusicCueData? cue)
+                ? "配樂：" + cue.Summary()
+                : "配樂：無（按 B 設定）";
+            musicInfo.AccessibleDescription = musicInfo.Text;
+        }
+
+        /// <summary>S 鍵／按鈕：為目前章節挑句子音效。音效用隨身碟概念——資料在 JSON，耳朵在 NVDA。</summary>
+        private void EditSfx()
+        {
+            string chapter = CurrentChapter;
+            if (string.IsNullOrEmpty(chapter))
+            {
+                Host.Announce("請先選一個章節。");
+                return;
+            }
+
+            var lines = new List<string>();
+            JsonArray? array = CurrentArray;
+            if (array != null)
+            {
+                foreach (JsonNode? node in array)
+                {
+                    if (StoryNode.TryGetTeleport(node, out _))
+                    {
+                        continue;
+                    }
+
+                    string text = StoryNode.GetText(node);
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        lines.Add(text);
+                    }
+                }
+            }
+
+            sfxTable.TryGetValue(chapter, out List<StorySfxCueData>? existing);
+            StorySfxDialogResult? result = StorySfxDialog.Edit(
+                this, Host.Project, chapter, lines, existing);
+
+            if (result == null)
+            {
+                return;
+            }
+
+            if (result.RemoveAll || result.Cues == null || result.Cues.Count == 0)
+            {
+                if (sfxTable.Remove(chapter))
+                {
+                    sfxDirty = true;
+                }
+
+                UpdateSfxInfo();
+                RefreshLines(lineList.SelectedIndex);
+                UpdateChapterInfo();
+                Host.Announce($"已清空「{chapter}」的音效，記得按 Ctrl+S 儲存。");
+                return;
+            }
+
+            sfxTable[chapter] = result.Cues;
+            sfxDirty = true;
+            UpdateSfxInfo();
+            RefreshLines(lineList.SelectedIndex);
+            UpdateChapterInfo();
+            Host.Announce($"「{chapter}」有 {result.Cues.Count} 筆音效。記得按 Ctrl+S 儲存。");
+        }
+
+        private void UpdateSfxInfo()
+        {
+            string chapter = CurrentChapter;
+            if (string.IsNullOrEmpty(chapter))
+            {
+                sfxInfo.Text = "音效：無（請先選章節）";
+                sfxInfo.AccessibleDescription = sfxInfo.Text;
+                return;
+            }
+
+            if (!sfxTable.TryGetValue(chapter, out List<StorySfxCueData>? cues) || cues.Count == 0)
+            {
+                sfxInfo.Text = "音效：無（按 S 設定）";
+            }
+            else
+            {
+                sfxInfo.Text = $"音效：{cues.Count} 筆　" + string.Join("；", cues.Select(cue => cue.Summary()));
+            }
+
+            sfxInfo.AccessibleDescription = sfxInfo.Text;
+        }
+
+        /// <summary>句子清單後面掛的音效標記，讓盲友不用另開對話框就知道哪句會響。</summary>
+        private string SfxTag(string chapter, string text)
+        {
+            if (!sfxTable.TryGetValue(chapter, out List<StorySfxCueData>? cues))
+            {
+                return "";
+            }
+
+            var names = new List<string>();
+            foreach (StorySfxCueData cue in cues)
+            {
+                if (!string.IsNullOrWhiteSpace(cue.Line)
+                    && text.IndexOf(cue.Line, StringComparison.Ordinal) >= 0)
+                {
+                    string name = string.IsNullOrWhiteSpace(cue.Sound)
+                        ? "無音效"
+                        : System.IO.Path.GetFileName(cue.Sound);
+                    if (!names.Contains(name, StringComparer.Ordinal))
+                    {
+                        names.Add(name);
+                    }
+                }
+            }
+
+            return names.Count == 0 ? "" : "　[音效：" + string.Join("、", names) + "]";
         }
 
         private string CurrentChapter =>
@@ -321,6 +590,18 @@ namespace DevForge
                 e.Handled = true;
                 e.SuppressKeyPress = true;
                 DeleteLine();
+            }
+            else if (e.KeyCode == Keys.B)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                EditMusic();
+            }
+            else if (e.KeyCode == Keys.S)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                EditSfx();
             }
         }
 
@@ -555,9 +836,24 @@ namespace DevForge
 
             int index = chapterList.SelectedIndex;
             story = rebuilt;
+
+            // 配樂表跟著改名，不然新章節會靜音、舊章節留一筆孤兒設定。
+            if (musicTable.Remove(oldName, out StoryMusicCueData? movedCue))
+            {
+                musicTable[name] = movedCue;
+                musicDirty = true;
+            }
+
+            // 音效表也要跟著搬家，不然改完名字音效就集體失業。
+            if (sfxTable.Remove(oldName, out List<StorySfxCueData>? movedSfx))
+            {
+                sfxTable[name] = movedSfx;
+                sfxDirty = true;
+            }
+
             MarkDirty();
             RefreshChapters(index);
-            Host.Announce($"已把「{oldName}」改名為「{name}」。地圖事件若引用舊名稱要一起改。");
+            Host.Announce($"已把「{oldName}」改名為「{name}」。地圖事件若引用舊名稱要一起改；配樂與音效已跟著搬家。");
         }
 
         private void DeleteChapter()
@@ -575,9 +871,19 @@ namespace DevForge
 
             int index = chapterList.SelectedIndex;
             story.Remove(name);
+            if (musicTable.Remove(name))
+            {
+                musicDirty = true;
+            }
+
+            if (sfxTable.Remove(name))
+            {
+                sfxDirty = true;
+            }
+
             MarkDirty();
             RefreshChapters(Math.Min(index, chapterKeys.Count - 1));
-            Host.Announce($"已刪除章節「{name}」，記得按 Ctrl+S 儲存。");
+            Host.Announce($"已刪除章節「{name}」，它的配樂與音效設定也一併清掉，記得按 Ctrl+S 儲存。");
         }
 
         private void MarkDirty()
@@ -594,11 +900,13 @@ namespace DevForge
                 return;
             }
 
+            string chapter = CurrentChapter;
             lineList.BeginUpdate();
             lineList.Items.Clear();
             for (int i = 0; i < array.Count; i++)
             {
-                lineList.Items.Add($"{i + 1}. {StoryNode.Describe(array[i])}");
+                JsonNode? node = array[i];
+                lineList.Items.Add($"{i + 1}. {StoryNode.Describe(node)}{SfxTag(chapter, StoryNode.GetText(node))}");
             }
             lineList.EndUpdate();
 

@@ -96,6 +96,12 @@ namespace DevForge
         public TeleportDef? Teleport { get; set; }
         public TeleportDef? PlayedTeleport { get; set; }
 
+        /// <summary>事件真正觸發時播的音效；空白代表安靜。</summary>
+        public string? Sfx { get; set; }
+
+        /// <summary>音量倍率，1 為原音量；空白用遊戲預設。</summary>
+        public float? SfxVolume { get; set; }
+
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Extra { get; set; }
 
@@ -115,6 +121,8 @@ namespace DevForge
                 UnlockEquipment = UnlockEquipment,
                 Teleport = Teleport?.Clone(),
                 PlayedTeleport = PlayedTeleport?.Clone(),
+                Sfx = Sfx,
+                SfxVolume = SfxVolume,
                 Extra = Extra
             };
         }

@@ -42,8 +42,11 @@ namespace DevForge
         public bool Found { get; }
 
         public string StoryPath => Path.Combine(RootDirectory, "story.json");
+        public string StoryMusicPath => Path.Combine(RootDirectory, "story_music.json");
+        public string StorySfxPath => Path.Combine(RootDirectory, "story_sfx.json");
         public string MapPath => Path.Combine(RootDirectory, "map.json");
         public string GameProjectPath => Path.Combine(RootDirectory, "萬古仙尊.csproj");
+        public string CharacterPath => Path.Combine(RootDirectory, "character.json");
         public string VoiceDirectory => Path.Combine(RootDirectory, "sounds", "voice");
         public string PublishDirectory => Path.Combine(RootDirectory, "publish", "app");
         public string DebugDirectory => Path.Combine(RootDirectory, "bin", "Debug", "net10.0-windows");
@@ -136,6 +139,107 @@ namespace DevForge
             }
         }
 
+        // ---------- 劇情配樂 ----------
+
+        /// <summary>
+        /// 讀取 story_music.json。檔案不存在不算錯誤，回空表讓編輯器自己決定要不要建立。
+        /// </summary>
+        public Dictionary<string, StoryMusicCueData> LoadStoryMusic(out string? error)
+        {
+            error = null;
+            var empty = new Dictionary<string, StoryMusicCueData>(StringComparer.Ordinal);
+
+            try
+            {
+                if (!File.Exists(StoryMusicPath))
+                {
+                    return empty;
+                }
+
+                Dictionary<string, StoryMusicCueData>? data =
+                    JsonSerializer.Deserialize<Dictionary<string, StoryMusicCueData>>(
+                        File.ReadAllText(StoryMusicPath), MapOptions);
+
+                return data == null
+                    ? empty
+                    : new Dictionary<string, StoryMusicCueData>(data, StringComparer.Ordinal);
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 story_music.json 失敗：" + ex.Message;
+                return empty;
+            }
+        }
+
+        /// <summary>存檔前照樣先 Backup()，寫入 UTF-8 無 BOM + CRLF，跟其他 JSON 一致。</summary>
+        public bool SaveStoryMusic(Dictionary<string, StoryMusicCueData> data, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(StoryMusicPath);
+                string json = JsonSerializer.Serialize(data, MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(StoryMusicPath, json, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        // ---------- 劇情音效 ----------
+
+        /// <summary>
+        /// 讀取 story_sfx.json。檔案不存在不算錯誤，回空表讓編輯器自己決定要不要建立。
+        /// 每章是一筆清單，同一句可以疊多個音效（例如雷聲＋門聲）。
+        /// </summary>
+        public Dictionary<string, List<StorySfxCueData>> LoadStorySfx(out string? error)
+        {
+            error = null;
+            var empty = new Dictionary<string, List<StorySfxCueData>>(StringComparer.Ordinal);
+
+            try
+            {
+                if (!File.Exists(StorySfxPath))
+                {
+                    return empty;
+                }
+
+                Dictionary<string, List<StorySfxCueData>>? data =
+                    JsonSerializer.Deserialize<Dictionary<string, List<StorySfxCueData>>>(
+                        File.ReadAllText(StorySfxPath), MapOptions);
+
+                return data == null
+                    ? empty
+                    : new Dictionary<string, List<StorySfxCueData>>(data, StringComparer.Ordinal);
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 story_sfx.json 失敗：" + ex.Message;
+                return empty;
+            }
+        }
+
+        /// <summary>存檔前照樣先 Backup()，寫入 UTF-8 無 BOM + CRLF。</summary>
+        public bool SaveStorySfx(Dictionary<string, List<StorySfxCueData>> data, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(StorySfxPath);
+                string json = JsonSerializer.Serialize(data, MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(StorySfxPath, json, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
         // ---------- 地圖 ----------
 
         public MapFile? LoadMaps(out string? error)
@@ -173,6 +277,56 @@ namespace DevForge
                 Backup(MapPath);
                 string json = JsonSerializer.Serialize(file, MapOptions).Replace("\n", "\r\n") + "\r\n";
                 File.WriteAllText(MapPath, json, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        // ---------- 角色 ----------
+
+        /// <summary>讀取 character.json；檔案不存在時回傳一份預設角色，交給編輯器決定要不要建立。</summary>
+        public CharacterData? LoadCharacter(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(CharacterPath))
+                {
+                    error = "找不到 character.json。儲存後會自動建立。";
+                    return null;
+                }
+
+                CharacterData? data = JsonSerializer.Deserialize<CharacterData>(
+                    File.ReadAllText(CharacterPath),
+                    MapOptions);
+
+                if (data == null)
+                {
+                    error = "character.json 是空的。";
+                    return null;
+                }
+
+                return data;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 character.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveCharacter(CharacterData data, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(CharacterPath);
+                string json = JsonSerializer.Serialize(data, MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(CharacterPath, json, new UTF8Encoding(false));
                 return true;
             }
             catch (Exception ex)
