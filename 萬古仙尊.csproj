@@ -8,6 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!-- 開發工坊（tools\DevForge）是獨立程式，不要被遊戲專案的預設 glob 吃進來編譯 -->
+  <ItemGroup>
+    <Compile Remove="tools\**" />
+    <EmbeddedResource Remove="tools\**" />
+    <None Remove="tools\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Update="story.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

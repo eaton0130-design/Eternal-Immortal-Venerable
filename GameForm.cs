@@ -54,6 +54,20 @@ namespace AccessibleGridGame
 
         // 走進這一格就自動觸發，不必按 Enter（例如走進木屋）。
         public bool AutoTrigger { get; set; }
+
+        // 章節播過之後，這個事件改成可按 Enter 傳送（例如木屋外：先播第三段，再允許進屋）。
+        public TeleportRequest? PlayedTeleport { get; set; }
+
+        // 單純互動提示（例如床、椅子）。有這個且沒有章節就不會進劇情／傳送。
+        public string Message { get; set; } = "";
+
+        // 章節已播過之後的互動提示（例如桌上那把劍已經被拿走）。
+        public string PlayedMessage { get; set; } = "";
+
+        // 觸發時的獎勵／解鎖（例如桌上拿劍）。
+        public string GiveItem { get; set; } = "";
+        public bool UnlockBag { get; set; }
+        public bool UnlockEquipment { get; set; }
     }
 
     /// <summary>
@@ -81,6 +95,9 @@ namespace AccessibleGridGame
         private int? pendingX;
         private int? pendingY;
         private string? pendingAnnouncement;
+
+        // 事件給的獎勵（例如飛劍），等劇情播完回到地圖再一起播報，才不會被台詞蓋掉。
+        private string pendingRewardMessage = "";
 
         public event Action? ExitRequested;
         public event Action<string>? StoryRequested;
@@ -129,6 +146,10 @@ namespace AccessibleGridGame
             // 第一次進入、或有新的傳送指令時才載入地圖；單純回來時保留玩家位置。
             bool reload = map == null || !string.IsNullOrEmpty(pendingMapName);
 
+            // 劇情播完才回來的話，把獎勵訊息排在抵達播報後面一起講。
+            string rewardMessage = pendingRewardMessage;
+            pendingRewardMessage = "";
+
             // 先把焦點安頓好並暫停「取得焦點自動補報」，
             // 否則焦點事件會在載入地圖後再喊一次座標，把傳送／抵達的播報直接蓋掉。
             suppressFocusAnnouncement = true;
@@ -136,7 +157,7 @@ namespace AccessibleGridGame
 
             if (reload)
             {
-                LoadMapAndStart();
+                LoadMapAndStart(rewardMessage);
             }
 
             if (map != null)
@@ -153,7 +174,7 @@ namespace AccessibleGridGame
             // 從劇情或選單回到同一張地圖：補報一次位置，但不插隊打斷剛剛的訊息。
             if (!reload)
             {
-                AnnounceLocation(false, "", false);
+                AnnounceLocation(false, rewardMessage, false);
             }
         }
 
@@ -200,7 +221,7 @@ namespace AccessibleGridGame
             AnnounceLocation(false, "", false);
         }
 
-        private void LoadMapAndStart()
+        private void LoadMapAndStart(string extraSuffix = "")
         {
             // 若有傳送指令，優先載入指定地圖
             if (!string.IsNullOrEmpty(pendingMapName))
@@ -235,7 +256,7 @@ namespace AccessibleGridGame
                     ? $"你被傳送到了{map.Name}。"
                     : pendingAnnouncement;
                 string warning = ValidateMapObjects(target);
-                Say(JoinHint($"{announce}目前位置：X {playerX}，Y {playerY}。", ArrivalHint()) + warning);
+                Say(JoinHint($"{announce}目前位置：X {playerX}，Y {playerY}。", ArrivalHint()) + warning + extraSuffix);
 
                 // 傳送已消費掉，之後從劇情回來才不會又被丟回起點
                 pendingMapName = null;
@@ -247,10 +268,10 @@ namespace AccessibleGridGame
             }
 
             // 沒有傳送指令：載入 map.json 第一張地圖（常恆劍宗）
-            LoadDefaultMap();
+            LoadDefaultMap(extraSuffix);
         }
 
-        private void LoadDefaultMap()
+        private void LoadDefaultMap(string extraSuffix = "")
         {
             string jsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "map.json");
             if (!File.Exists(jsonPath))
@@ -288,7 +309,7 @@ namespace AccessibleGridGame
                 {
                     footsteps.Prepare(map.Footstep);
                 }
-                AnnounceLocation(true, ValidateMapObjects(map), true, true);
+                AnnounceLocation(true, ValidateMapObjects(map) + extraSuffix, true, true);
                 ProgressChanged?.Invoke();
             }
             catch (Exception ex)
@@ -482,9 +503,20 @@ namespace AccessibleGridGame
                 return "";
             }
 
-            // 自動事件已經自己開始了，再叫玩家按 Enter 只會讓人一頭霧水。
+            // 單純互動（床／椅子）也用 Enter。
+            if (IsMessageOnly(mapEvent))
+            {
+                return "這裡可以互動，按 Enter 查看。";
+            }
+
+            // 自動事件：播過之後若可進屋（例如木屋），就提示 Enter；其餘不提示。
             if (mapEvent.AutoTrigger)
             {
+                if (HasPlayedChapter(mapEvent) && mapEvent.PlayedTeleport != null)
+                {
+                    return $"這裡有事件，按 Enter 進入{mapEvent.PlayedTeleport.Map}。";
+                }
+
                 return "";
             }
 
@@ -493,7 +525,27 @@ namespace AccessibleGridGame
                 return $"這裡有事件，按 Enter 前往{mapEvent.Teleport.Map}。";
             }
 
-            return "這裡有事件，按 Enter 開始劇情。";
+            if (!string.IsNullOrWhiteSpace(mapEvent.Chapter))
+            {
+                if (HasPlayedChapter(mapEvent))
+                {
+                    return string.IsNullOrWhiteSpace(mapEvent.PlayedMessage)
+                        ? ""
+                        : "這裡可以互動，按 Enter 查看。";
+                }
+
+                return "這裡有事件，按 Enter 開始劇情。";
+            }
+
+            return "";
+        }
+
+        /// <summary>只有互動文字、沒有章節也沒有傳送的事件（例如床、椅子）。</summary>
+        private static bool IsMessageOnly(MapEvent mapEvent)
+        {
+            return !string.IsNullOrWhiteSpace(mapEvent.Message)
+                && string.IsNullOrWhiteSpace(mapEvent.Chapter)
+                && mapEvent.Teleport == null;
         }
 
         /// <summary>剛抵達一張地圖時的導引：站在事件上就講操作方式，否則報最近目標。</summary>
@@ -617,7 +669,57 @@ namespace AccessibleGridGame
             var mapEvent = map.Events.Find(ev => ev.X == playerX && ev.Y == playerY);
             if (mapEvent == null)
             {
-                Say("這裡沒有可進入的劇情。");
+                Say("這裡沒有可互動的內容。");
+                return;
+            }
+
+            // 床、椅子這種一句話互動
+            if (IsMessageOnly(mapEvent))
+            {
+                Say(mapEvent.Message);
+                return;
+            }
+
+            bool played = HasPlayedChapter(mapEvent);
+            if (played)
+            {
+                // 章節播過後：若可進屋（木屋）就開門，否則顯示「已拿過／已看過」的訊息。
+                if (mapEvent.PlayedTeleport != null)
+                {
+                    TeleportRequest target = mapEvent.PlayedTeleport;
+                    if (string.IsNullOrWhiteSpace(target.Map))
+                    {
+                        Say("這個傳送事件沒有指定目的地地圖。");
+                        return;
+                    }
+
+                    EnterMap(target.Map, target.X, target.Y, target.Announcement);
+                    Activate();
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(mapEvent.PlayedMessage))
+                {
+                    Say(mapEvent.PlayedMessage);
+                    return;
+                }
+
+                if (mapEvent.Teleport != null)
+                {
+                    TeleportRequest target = mapEvent.Teleport;
+                    if (string.IsNullOrWhiteSpace(target.Map))
+                    {
+                        Say("這個傳送事件沒有指定目的地地圖。");
+                        return;
+                    }
+
+                    EnterMap(target.Map, target.X, target.Y, target.Announcement);
+                    Activate();
+                    return;
+                }
+
+                string playedName = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "這裡" : mapEvent.Hint;
+                Say($"{playedName}的劇情已經看過了。");
                 return;
             }
 
@@ -636,7 +738,71 @@ namespace AccessibleGridGame
                 return;
             }
 
-            StoryRequested?.Invoke(mapEvent.Chapter);
+            if (!string.IsNullOrWhiteSpace(mapEvent.Chapter))
+            {
+                // 例如木屋桌上：開始第四段，同時解鎖背包／裝備並給予飛劍。
+                // 獎勵訊息先存起來，等劇情播完回到地圖再一起播報。
+                if (ApplyEventReward(mapEvent, out string chapterReward))
+                {
+                    pendingRewardMessage = chapterReward;
+                }
+
+                StoryRequested?.Invoke(mapEvent.Chapter);
+                return;
+            }
+
+            if (ApplyEventReward(mapEvent, out string rewardMessage))
+            {
+                Say(rewardMessage);
+                return;
+            }
+
+            Say("這裡沒有可互動的內容。");
+        }
+
+        /// <summary>套用事件獎勵；有任何變化時回傳 true 並提供播報文字。</summary>
+        private bool ApplyEventReward(MapEvent mapEvent, out string message)
+        {
+            var parts = new List<string>();
+            bool changed = false;
+
+            if ((mapEvent.UnlockBag || mapEvent.UnlockEquipment)
+                && (!PlayerInventory.BagUnlocked || !PlayerInventory.EquipmentUnlocked))
+            {
+                PlayerInventory.UnlockBagAndEquipment();
+                parts.Add("已解鎖背包與裝備功能");
+                changed = true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(mapEvent.GiveItem))
+            {
+                ItemDef? def = ResolveItemDef(mapEvent.GiveItem);
+                if (def != null && PlayerInventory.AddItem(def))
+                {
+                    parts.Add($"獲得了{def.Name}");
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                ProgressChanged?.Invoke();
+            }
+
+            message = parts.Count == 0
+                ? ""
+                : string.Join("，", parts) + "。按 F1 開啟遊戲選單查看。";
+            return changed;
+        }
+
+        private static ItemDef? ResolveItemDef(string id)
+        {
+            if (string.Equals(id, "flying_sword", StringComparison.OrdinalIgnoreCase))
+            {
+                return PlayerInventory.FlyingSword;
+            }
+
+            return null;
         }
 
         private void TriggerEvent()
@@ -659,9 +825,24 @@ namespace AccessibleGridGame
             if (mapEvent.AutoTrigger)
             {
                 string autoHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
-                Say(HasPlayedChapter(mapEvent)
-                    ? $"{autoHint}。這裡的劇情已經看過了。"
-                    : $"{autoHint}。走進這一格會自動開始劇情。");
+                if (HasPlayedChapter(mapEvent) && mapEvent.PlayedTeleport != null)
+                {
+                    Say($"{autoHint}。按 Enter 進入{mapEvent.PlayedTeleport.Map}。");
+                }
+                else if (HasPlayedChapter(mapEvent))
+                {
+                    Say($"{autoHint}。這裡的劇情已經看過了。");
+                }
+                else
+                {
+                    Say($"{autoHint}。走進這一格會自動開始劇情。");
+                }
+                return;
+            }
+
+            if (IsMessageOnly(mapEvent))
+            {
+                Say($"{mapEvent.Hint}。按 Enter 互動。");
                 return;
             }
 
@@ -669,6 +850,13 @@ namespace AccessibleGridGame
             {
                 string hint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "傳送點" : mapEvent.Hint;
                 Say($"{hint}。按 Enter 前往{mapEvent.Teleport.Map}。");
+                return;
+            }
+
+            if (HasPlayedChapter(mapEvent))
+            {
+                string playedHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "這裡" : mapEvent.Hint;
+                Say($"{playedHint}的劇情已經看過了。");
                 return;
             }
 

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>DevForge</AssemblyName>
+    <RootNamespace>DevForge</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>八荒開發工坊</Product>
+    <Description>《八荒大陸》無障礙開發工作台</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 語音走跟遊戲同一套 prism + NVDA，直接連結專案根目錄的原生 DLL -->
+    <None Include="..\..\prism.dll" Link="prism.dll" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\nvdaControllerClient64.dll" Link="nvdaControllerClient64.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

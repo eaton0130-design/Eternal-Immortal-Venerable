@@ -36,8 +36,8 @@ namespace AccessibleGridGame
             string[] descriptions =
             {
                 "按下 Enter 查看葉凌天的姓名、境界、等級與各項數值",
-                "按下 Enter 查看背包（尚未開放）",
-                "按下 Enter 查看裝備（尚未開放）",
+                "按下 Enter 查看背包",
+                "按下 Enter 查看裝備",
                 "按下 Enter 查看技能（尚未開放）",
                 "按下 Enter 立即儲存目前位置與劇情進度"
             };
@@ -95,11 +95,18 @@ namespace AccessibleGridGame
             buttons[0].Focus();
         }
 
-        /// <summary>背包／裝備／技能尚未擴充，先給玩家一個明確回饋。</summary>
+        /// <summary>尚未開放的功能提示。</summary>
         public void ShowNotImplemented(int index)
         {
             string name = buttons[index].AccessibleName ?? "該功能";
             ShowNotice($"{name}功能尚未開放，敬請期待。");
+        }
+
+        /// <summary>功能已存在但尚未解鎖（劇情還沒推進到）。</summary>
+        public void ShowLocked(int index)
+        {
+            string name = buttons[index].AccessibleName ?? "該功能";
+            ShowNotice($"{name}尚未解鎖。請繼續推進劇情。");
         }
 
         /// <summary>在選單底部顯示訊息並用 NVDA 播報（存檔結果、未開放提示都走這裡）。</summary>

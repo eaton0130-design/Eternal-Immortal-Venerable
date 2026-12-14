@@ -1,0 +1,391 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace DevForge
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main()
+        {
+            ApplicationConfiguration.Initialize();
+            Speech.Initialize();
+            try
+            {
+                Application.Run(new ForgeForm());
+            }
+            finally
+            {
+                Speech.Shutdown();
+            }
+        }
+    }
+
+    /// <summary>
+    /// 唯一的視窗「八荒開發工坊」。左邊模組清單、右邊內容、底部狀態列，
+    /// 所有模組都是 UserControl，只靠 Visible + BringToFront 切換。
+    /// </summary>
+    public sealed class ForgeForm : Form
+    {
+        private readonly ForgeProject project;
+        private readonly ListBox moduleList;
+        private readonly Panel hostPanel;
+        private readonly Label statusLabel;
+        private readonly List<ForgeView> views = new List<ForgeView>();
+
+        private readonly HomeView homeView;
+        private readonly StoryEditorView storyView;
+        private readonly MapEditorView mapView;
+        private readonly VoiceView voiceView;
+        private readonly TestsView testsView;
+        private readonly BuildView buildView;
+        private readonly GitView gitView;
+        private readonly SaveLabView saveLabView;
+
+        private ForgeView? currentView;
+        private Process? gameProcess;
+
+        public ForgeProject Project => project;
+
+        public ForgeForm()
+        {
+            project = ForgeProject.Locate();
+
+            Text = "八荒開發工坊";
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = new Size(1140, 780);
+            MinimumSize = new Size(920, 620);
+            KeyPreview = true;
+            Font = Ui.BaseFont;
+
+            moduleList = new ListBox
+            {
+                Dock = DockStyle.Fill,
+                Font = Ui.BaseFont,
+                IntegralHeight = false,
+                AccessibleName = "模組清單，共 8 項，上下鍵選擇，Enter 開啟",
+                AccessibleDescription = "Alt 加 1 到 8 可直接跳到對應模組"
+            };
+
+            hostPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6) };
+
+            statusLabel = new Label
+            {
+                Dock = DockStyle.Bottom,
+                Height = 58,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(10, 0, 10, 0),
+                Font = Ui.BaseFont,
+                AutoEllipsis = true,
+                Text = "八荒開發工坊已就緒。按 F1 聽操作說明。"
+            };
+            statusLabel.AccessibleName = statusLabel.Text;
+
+            homeView = new HomeView(this);
+            storyView = new StoryEditorView(this);
+            mapView = new MapEditorView(this);
+            voiceView = new VoiceView(this);
+            testsView = new TestsView(this);
+            buildView = new BuildView(this);
+            gitView = new GitView(this);
+            saveLabView = new SaveLabView(this);
+
+            views.Add(homeView);
+            views.Add(storyView);
+            views.Add(mapView);
+            views.Add(voiceView);
+            views.Add(testsView);
+            views.Add(buildView);
+            views.Add(gitView);
+            views.Add(saveLabView);
+
+            string[] moduleNames =
+            {
+                "首頁健檢",
+                "劇情編輯",
+                "地圖編輯",
+                "語音工坊",
+                "測試跑車",
+                "建置發佈",
+                "版本控制",
+                "存檔實驗室"
+            };
+
+            for (int i = 0; i < moduleNames.Length; i++)
+            {
+                moduleList.Items.Add($"{i + 1}. {moduleNames[i]}");
+            }
+
+            moduleList.SelectedIndex = 0;
+            moduleList.KeyDown += (_, e) =>
+            {
+                if (e.KeyCode != Keys.Enter)
+                {
+                    return;
+                }
+
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                ActivateModule(moduleList.SelectedIndex);
+            };
+            moduleList.DoubleClick += (_, _) => ActivateModule(moduleList.SelectedIndex);
+
+            var openButton = Ui.Button(
+                "開啟 (&Enter)",
+                "開啟模組",
+                "開啟清單中選取的模組",
+                (_, _) => ActivateModule(moduleList.SelectedIndex));
+            var leftButtons = Ui.Row(DockStyle.Bottom, openButton);
+
+            var leftPanel = new Panel
+            {
+                Dock = DockStyle.Left,
+                Width = 250,
+                Padding = new Padding(8),
+                Font = Ui.BaseFont
+            };
+            leftPanel.Controls.Add(moduleList);
+            leftPanel.Controls.Add(leftButtons);
+            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～8）", 32, true));
+
+            foreach (ForgeView view in views)
+            {
+                view.Visible = false;
+                hostPanel.Controls.Add(view);
+            }
+
+            Controls.Add(hostPanel);
+            Controls.Add(leftPanel);
+            Controls.Add(statusLabel);
+
+            if (!project.Found)
+            {
+                SetStatus("警告：找不到專案根目錄，請確認工坊放在《八荒大陸》專案內的 tools\\DevForge。目前位置：" + project.RootDirectory);
+            }
+            else
+            {
+                SetStatus(project.QuickStats());
+            }
+
+            FormClosing += OnFormClosing;
+            Shown += (_, _) => ActivateModule(0);
+        }
+
+        private void OnFormClosing(object? sender, FormClosingEventArgs e)
+        {
+            if (views.Any(view => view.HasUnsavedChanges))
+            {
+                if (!Ui.Confirm(this, "尚未儲存", "有模組還有未儲存的變更，確定要關閉工坊嗎？"))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+            }
+
+            StopGame();
+        }
+
+        public void ActivateModule(int index)
+        {
+            if (index < 0 || index >= views.Count)
+            {
+                return;
+            }
+
+            ForgeView view = views[index];
+            if (currentView != null)
+            {
+                currentView.Visible = false;
+            }
+
+            currentView = view;
+            view.Visible = true;
+            view.BringToFront();
+            moduleList.SelectedIndex = index;
+            SetStatus(view.ModuleName + "。");
+            view.OnActivate();
+            view.FocusFirst();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            Keys key = keyData & Keys.KeyCode;
+            Keys modifiers = keyData & Keys.Modifiers;
+
+            if ((modifiers & Keys.Alt) != 0 && key >= Keys.D1 && key <= Keys.D8)
+            {
+                ActivateModule(key - Keys.D1);
+                return true;
+            }
+
+            if (key == Keys.F5 && (modifiers & Keys.Shift) != 0)
+            {
+                StopGame();
+                return true;
+            }
+
+            switch (key)
+            {
+                case Keys.F1:
+                    SpeakHelp();
+                    return true;
+                case Keys.F2:
+                    currentView?.OnRefresh();
+                    return true;
+                case Keys.F5:
+                    ActivateModule(5);
+                    buildView.BuildAndRun();
+                    return true;
+                case Keys.F6:
+                    ActivateModule(4);
+                    testsView.RunSelected();
+                    return true;
+                case Keys.F7:
+                    ActivateModule(5);
+                    buildView.Publish();
+                    return true;
+                case Keys.F9:
+                    ActivateModule(0);
+                    homeView.RunChecks();
+                    return true;
+                case Keys.S when (modifiers & Keys.Control) != 0:
+                    currentView?.OnSave();
+                    return true;
+                case Keys.B when (modifiers & Keys.Control) != 0:
+                    ActivateModule(5);
+                    buildView.BuildOnly();
+                    return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void SpeakHelp()
+        {
+            const string help =
+                "操作說明。Alt 加 1 到 8 切換模組。F1 聽說明。F2 重新整理目前模組。"
+                + "F5 建置並啟動遊戲。Shift F5 停止遊戲。Ctrl B 只建置。F6 跑目前選取的測試。"
+                + "F7 發佈單一執行檔。F9 全專案健檢。Ctrl S 儲存目前編輯。Tab 移動焦點，Enter 執行。";
+            Announce(help);
+        }
+
+        public void Announce(string message)
+        {
+            SetStatus(message);
+            Speech.Speak(message);
+        }
+
+        public void SetStatus(string message)
+        {
+            statusLabel.Text = message;
+            statusLabel.AccessibleName = message;
+        }
+
+        public void OpenInVsCode(string? path, int line = 1)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                Announce("檔案不存在：" + path);
+                return;
+            }
+
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c code -g \"{path}:{line}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                Process.Start(psi);
+                SetStatus($"已在 VS Code 開啟 {Path.GetFileName(path)} 第 {line} 行。");
+            }
+            catch (Exception ex)
+            {
+                Announce("開啟 VS Code 失敗：" + ex.Message + "。請確認 code 指令已加入 PATH。");
+            }
+        }
+
+        public void OpenFolder(string path)
+        {
+            try
+            {
+                Directory.CreateDirectory(path);
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+                SetStatus("已在檔案總管開啟：" + path);
+            }
+            catch (Exception ex)
+            {
+                Announce("開啟資料夾失敗：" + ex.Message);
+            }
+        }
+
+        public string? FindGameExe()
+        {
+            if (!Directory.Exists(project.DebugDirectory))
+            {
+                return null;
+            }
+
+            return Directory.GetFiles(project.DebugDirectory, "*.exe")
+                .FirstOrDefault(file => !Path.GetFileName(file).StartsWith("DevForge", StringComparison.OrdinalIgnoreCase));
+        }
+
+        public void StartGame()
+        {
+            string? exe = FindGameExe();
+            if (exe == null)
+            {
+                Announce("找不到遊戲執行檔，請先建置。");
+                return;
+            }
+
+            StopGame();
+            try
+            {
+                gameProcess = Process.Start(new ProcessStartInfo
+                {
+                    FileName = exe,
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? project.RootDirectory
+                });
+                Announce("遊戲已啟動。");
+            }
+            catch (Exception ex)
+            {
+                Announce("啟動遊戲失敗：" + ex.Message);
+            }
+        }
+
+        public void StopGame()
+        {
+            if (gameProcess == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!gameProcess.HasExited)
+                {
+                    gameProcess.Kill(true);
+                    Announce("已停止遊戲。");
+                }
+            }
+            catch
+            {
+                // 關不掉就算了。
+            }
+            finally
+            {
+                gameProcess.Dispose();
+                gameProcess = null;
+            }
+        }
+    }
+}

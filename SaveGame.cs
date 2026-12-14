@@ -15,6 +15,10 @@ namespace AccessibleGridGame
         public int X { get; set; }
         public int Y { get; set; }
         public List<string> PlayedChapters { get; set; } = new List<string>();
+        public bool BagUnlocked { get; set; }
+        public bool EquipmentUnlocked { get; set; }
+        public List<string> InventoryItems { get; set; } = new List<string>();
+        public string? EquippedItemId { get; set; }
         public DateTime SavedAt { get; set; } = DateTime.Now;
     }
 
@@ -62,6 +66,10 @@ namespace AccessibleGridGame
                     X = x,
                     Y = y,
                     PlayedChapters = new List<string>(playedChapters),
+                    BagUnlocked = PlayerInventory.BagUnlocked,
+                    EquipmentUnlocked = PlayerInventory.EquipmentUnlocked,
+                    InventoryItems = PlayerInventory.ExportItemIds(),
+                    EquippedItemId = PlayerInventory.GetEquipped()?.Id,
                     SavedAt = DateTime.Now
                 };
 
@@ -115,6 +123,7 @@ namespace AccessibleGridGame
                 }
 
                 loaded.PlayedChapters ??= new List<string>();
+                loaded.InventoryItems ??= new List<string>();
                 data = loaded;
                 return true;
             }

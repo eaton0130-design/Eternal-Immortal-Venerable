@@ -147,6 +147,8 @@ namespace AccessibleGridGame
         private readonly MapView mapView;
         private readonly GameMenuView gameMenuView;
         private readonly CharacterView characterView;
+        private readonly BagView bagView;
+        private readonly EquipmentView equipmentView;
         private readonly SettingsView settingsView;
         private readonly List<UserControl> allViews;
         private UserControl? currentView;
@@ -168,9 +170,11 @@ namespace AccessibleGridGame
             mapView = new MapView();
             gameMenuView = new GameMenuView();
             characterView = new CharacterView();
+            bagView = new BagView();
+            equipmentView = new EquipmentView();
             settingsView = new SettingsView();
 
-            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, settingsView };
+            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, settingsView };
 
             menuView.ContinueRequested += ContinueGame;
             menuView.NewGameRequested += StartNewGame;
@@ -192,6 +196,10 @@ namespace AccessibleGridGame
             gameMenuView.SaveRequested += SaveFromGameMenu;
             gameMenuView.BackRequested += ReturnToMap;
             characterView.BackRequested += ShowGameMenu;
+            bagView.BackRequested += ShowGameMenu;
+            bagView.Changed += SaveProgress;
+            equipmentView.BackRequested += ShowGameMenu;
+            equipmentView.Changed += SaveProgress;
             settingsView.BackRequested += ReturnFromSettings;
 
             foreach (UserControl view in allViews)
@@ -226,6 +234,14 @@ namespace AccessibleGridGame
             else if (currentView == characterView)
             {
                 characterView.HandleKey(e);
+            }
+            else if (currentView == bagView)
+            {
+                bagView.HandleKey(e);
+            }
+            else if (currentView == equipmentView)
+            {
+                equipmentView.HandleKey(e);
             }
             else if (currentView == settingsView)
             {
@@ -324,6 +340,7 @@ namespace AccessibleGridGame
             }
 
             StoryView.RestorePlayedChapters(data.PlayedChapters);
+            PlayerInventory.Restore(data.BagUnlocked, data.EquipmentUnlocked, data.InventoryItems, data.EquippedItemId);
             mapView.EnterMap(data.Map, data.X, data.Y, "讀取存檔。");
             SwitchTo(mapView);
             mapView.Activate();
@@ -341,6 +358,7 @@ namespace AccessibleGridGame
 
             SaveGame.Delete();
             StoryView.ResetPlayedChapters();
+            PlayerInventory.Reset();
             mapView.ResetProgress();
             StartStory("第一段", false);
         }
@@ -393,9 +411,31 @@ namespace AccessibleGridGame
                 SwitchTo(characterView);
                 characterView.Activate();
             }
+            else if (index == 1)
+            {
+                if (!PlayerInventory.BagUnlocked)
+                {
+                    gameMenuView.ShowLocked(index);
+                    return;
+                }
+
+                SwitchTo(bagView);
+                bagView.Activate();
+            }
+            else if (index == 2)
+            {
+                if (!PlayerInventory.EquipmentUnlocked)
+                {
+                    gameMenuView.ShowLocked(index);
+                    return;
+                }
+
+                SwitchTo(equipmentView);
+                equipmentView.Activate();
+            }
             else
             {
-                // 背包、裝備、技能先占位，等以後擴充
+                // 技能先占位，等以後擴充
                 gameMenuView.ShowNotImplemented(index);
             }
         }

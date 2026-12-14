@@ -97,7 +97,13 @@
           "y": 3,
           "chapter": "第三段",
           "hint": "葉凌天的木屋",
-          "autoTrigger": true
+          "autoTrigger": true,
+          "playedTeleport": {
+            "map": "葉凌天的木屋",
+            "x": 2,
+            "y": 2,
+            "announcement": "你推門走進了木屋。"
+          }
         },
         {
           "x": 5,
@@ -145,6 +151,81 @@
           "y": 2,
           "chapter": "第二段",
           "hint": "牢籠"
+        }
+      ]
+    },
+    {
+      "name": "葉凌天的木屋",
+      "width": 4,
+      "height": 4,
+      "start": { "x": 2, "y": 2 },
+      "footstep": "sounds/footstep01.ogg",
+      "music": "music/music_1.mp3",
+      "walls": [
+        { "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 2, "y": 0 }, { "x": 3, "y": 0 },
+        { "x": 0, "y": 1 }, { "x": 3, "y": 1 },
+        { "x": 0, "y": 2 }, { "x": 3, "y": 2 },
+        { "x": 0, "y": 3 }, { "x": 1, "y": 3 }, { "x": 2, "y": 3 }, { "x": 3, "y": 3 }
+      ],
+      "locations": [
+        {
+          "x": 1,
+          "y": 1,
+          "name": "桌子",
+          "description": "一張木桌，桌上靜靜放著一把劍。"
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "name": "椅子",
+          "description": "一張簡單的木椅。"
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "name": "床",
+          "description": "一張樸素的木床。"
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "name": "木屋門口",
+          "description": "門就在這裡。按 Enter 可以走出木屋。"
+        }
+      ],
+      "events": [
+        {
+          "x": 1,
+          "y": 1,
+          "chapter": "第四段",
+          "hint": "桌子",
+          "giveItem": "flying_sword",
+          "unlockBag": true,
+          "unlockEquipment": true,
+          "playedMessage": "桌上已經空了，那把劍已經在你身上。"
+        },
+        {
+          "x": 2,
+          "y": 1,
+          "hint": "椅子",
+          "message": "這是一張椅子，現在還不是休息的時間。"
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "hint": "床",
+          "message": "這是一張床，現在還不是休息的時間。"
+        },
+        {
+          "x": 2,
+          "y": 2,
+          "hint": "木屋門口",
+          "teleport": {
+            "map": "凌虛峰",
+            "x": 5,
+            "y": 3,
+            "announcement": "你走出木屋，回到了凌虛峰。"
+          }
         }
       ]
     }

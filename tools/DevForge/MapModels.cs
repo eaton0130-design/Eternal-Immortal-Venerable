@@ -1,0 +1,166 @@
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DevForge
+{
+    /// <summary>
+    /// map.json 的資料模型。所有型別都保留 JsonExtensionData，
+    /// 遊戲之後新增欄位時，工坊存檔不會把不認識的欄位吃掉。
+    /// </summary>
+    public sealed class CellCoord
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+
+        public CellCoord()
+        {
+        }
+
+        public CellCoord(int x, int y)
+        {
+            X = x;
+            Y = y;
+        }
+    }
+
+    public sealed class TeleportDef
+    {
+        public string Map { get; set; } = "";
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string? Announcement { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+
+        public TeleportDef Clone()
+        {
+            return new TeleportDef
+            {
+                Map = Map,
+                X = X,
+                Y = Y,
+                Announcement = Announcement
+            };
+        }
+
+        public override string ToString()
+        {
+            return $"{Map}（X {X}，Y {Y}）";
+        }
+    }
+
+    public sealed class LocationDef
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; } = "";
+        public string? Description { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+
+        public LocationDef Clone()
+        {
+            return new LocationDef
+            {
+                X = X,
+                Y = Y,
+                Name = Name,
+                Description = Description
+            };
+        }
+    }
+
+    public sealed class EventDef
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string? Chapter { get; set; }
+        public string? Hint { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool AutoTrigger { get; set; }
+
+        public string? Message { get; set; }
+        public string? PlayedMessage { get; set; }
+        public string? GiveItem { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool UnlockBag { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool UnlockEquipment { get; set; }
+
+        public TeleportDef? Teleport { get; set; }
+        public TeleportDef? PlayedTeleport { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+
+        public EventDef Clone()
+        {
+            return new EventDef
+            {
+                X = X,
+                Y = Y,
+                Chapter = Chapter,
+                Hint = Hint,
+                AutoTrigger = AutoTrigger,
+                Message = Message,
+                PlayedMessage = PlayedMessage,
+                GiveItem = GiveItem,
+                UnlockBag = UnlockBag,
+                UnlockEquipment = UnlockEquipment,
+                Teleport = Teleport?.Clone(),
+                PlayedTeleport = PlayedTeleport?.Clone(),
+                Extra = Extra
+            };
+        }
+    }
+
+    public sealed class MapDef
+    {
+        public string Name { get; set; } = "";
+        public int Width { get; set; }
+        public int Height { get; set; }
+        public CellCoord Start { get; set; } = new CellCoord();
+        public string? Footstep { get; set; }
+        public string? Music { get; set; }
+        public List<CellCoord> Walls { get; set; } = new List<CellCoord>();
+        public List<LocationDef> Locations { get; set; } = new List<LocationDef>();
+        public List<EventDef> Events { get; set; } = new List<EventDef>();
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+
+        public bool IsWall(int x, int y)
+        {
+            return Walls.Exists(w => w.X == x && w.Y == y);
+        }
+
+        public EventDef? EventAt(int x, int y)
+        {
+            return Events.Find(e => e.X == x && e.Y == y);
+        }
+
+        public LocationDef? LocationAt(int x, int y)
+        {
+            return Locations.Find(l => l.X == x && l.Y == y);
+        }
+
+        public override string ToString()
+        {
+            return Name;
+        }
+    }
+
+    public sealed class MapFile
+    {
+        public List<MapDef> Maps { get; set; } = new List<MapDef>();
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+    }
+}

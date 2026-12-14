@@ -1,0 +1,340 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
+namespace DevForge
+{
+    /// <summary>
+    /// 專案位置的單一真相來源：從工坊執行檔往上找 map.json + story.json，
+    /// 找到《八荒大陸》的專案根目錄，之後所有讀寫都走這裡。
+    /// </summary>
+    public sealed class ForgeProject
+    {
+        public static readonly JsonSerializerOptions MapOptions = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
+        public static readonly JsonSerializerOptions StoryOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+
+        private ForgeProject(string rootDirectory, bool found)
+        {
+            RootDirectory = rootDirectory;
+            Found = found;
+        }
+
+        public string RootDirectory { get; }
+        public bool Found { get; }
+
+        public string StoryPath => Path.Combine(RootDirectory, "story.json");
+        public string MapPath => Path.Combine(RootDirectory, "map.json");
+        public string GameProjectPath => Path.Combine(RootDirectory, "萬古仙尊.csproj");
+        public string VoiceDirectory => Path.Combine(RootDirectory, "sounds", "voice");
+        public string PublishDirectory => Path.Combine(RootDirectory, "publish", "app");
+        public string DebugDirectory => Path.Combine(RootDirectory, "bin", "Debug", "net10.0-windows");
+        public string TestsDirectory => Path.Combine(RootDirectory, "tools", "DevForge", "tests");
+
+        public string SaveDirectory => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "My Games",
+            "Eternal Immortal Venerable");
+
+        public string SavePath => Path.Combine(SaveDirectory, "save.json");
+        public string SaveBackupPath => Path.Combine(SaveDirectory, "save.bak.json");
+
+        public string BackupsDirectory => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DevForge",
+            "backups");
+
+        /// <summary>往上最多找 10 層，找到同時有 map.json 與 story.json 的資料夾就當專案根目錄。</summary>
+        public static ForgeProject Locate()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (int depth = 0; depth < 10 && dir != null; depth++, dir = dir.Parent)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "map.json"))
+                    && File.Exists(Path.Combine(dir.FullName, "story.json")))
+                {
+                    return new ForgeProject(dir.FullName, true);
+                }
+            }
+
+            return new ForgeProject(Environment.CurrentDirectory, false);
+        }
+
+        public string ResolvePath(string? relativeOrAbsolute)
+        {
+            if (string.IsNullOrWhiteSpace(relativeOrAbsolute))
+            {
+                return "";
+            }
+
+            return Path.IsPathRooted(relativeOrAbsolute)
+                ? relativeOrAbsolute
+                : Path.Combine(RootDirectory, relativeOrAbsolute);
+        }
+
+        // ---------- 劇情 ----------
+
+        public JsonObject? LoadStory(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(StoryPath))
+                {
+                    error = "找不到 story.json。";
+                    return null;
+                }
+
+                JsonNode? node = JsonNode.Parse(File.ReadAllText(StoryPath));
+                if (node is not JsonObject obj)
+                {
+                    error = "story.json 的最外層必須是物件（章節名稱 → 句子陣列）。";
+                    return null;
+                }
+
+                return obj;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 story.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveStory(JsonObject story, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(StoryPath);
+                string json = story.ToJsonString(StoryOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(StoryPath, json, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        // ---------- 地圖 ----------
+
+        public MapFile? LoadMaps(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(MapPath))
+                {
+                    error = "找不到 map.json。";
+                    return null;
+                }
+
+                MapFile? file = JsonSerializer.Deserialize<MapFile>(File.ReadAllText(MapPath), MapOptions);
+                if (file == null || file.Maps.Count == 0)
+                {
+                    error = "map.json 沒有 maps 資料。";
+                    return null;
+                }
+
+                return file;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 map.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveMaps(MapFile file, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(MapPath);
+                string json = JsonSerializer.Serialize(file, MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(MapPath, json, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
+        // ---------- 備份與統計 ----------
+
+        /// <summary>存檔前把舊檔複製到 %LocalAppData%\DevForge\backups\時間戳\，回傳備份路徑。</summary>
+        public string? Backup(string filePath)
+        {
+            try
+            {
+                if (!File.Exists(filePath))
+                {
+                    return null;
+                }
+
+                string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture);
+                string directory = Path.Combine(BackupsDirectory, stamp);
+                Directory.CreateDirectory(directory);
+                string target = Path.Combine(directory, Path.GetFileName(filePath));
+                File.Copy(filePath, target, true);
+                return target;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public string QuickStats()
+        {
+            JsonObject? story = LoadStory(out _);
+            MapFile? maps = LoadMaps(out _);
+
+            int chapters = story?.Count ?? 0;
+            int lines = 0;
+            if (story != null)
+            {
+                foreach (KeyValuePair<string, JsonNode?> pair in story)
+                {
+                    if (pair.Value is JsonArray array)
+                    {
+                        lines += array.Count;
+                    }
+                }
+            }
+
+            int mapCount = maps?.Maps.Count ?? 0;
+            int events = maps?.Maps.Sum(m => m.Events.Count) ?? 0;
+            int walls = maps?.Maps.Sum(m => m.Walls.Count) ?? 0;
+
+            return $"專案：{RootDirectory}　劇情 {chapters} 章 / {lines} 句　地圖 {mapCount} 張 / 事件 {events} 個 / 牆 {walls} 格";
+        }
+
+        public static List<string> ChapterNames(JsonObject story)
+        {
+            return story.Select(pair => pair.Key).ToList();
+        }
+    }
+
+    /// <summary>story.json 項目（字串或物件）的讀寫小工具。</summary>
+    public static class StoryNode
+    {
+        public static string GetText(JsonNode? node)
+        {
+            switch (node)
+            {
+                case JsonValue value when value.TryGetValue<string>(out string? text):
+                    return text ?? "";
+                case JsonObject obj when obj["text"] is JsonValue textValue && textValue.TryGetValue<string>(out string? text):
+                    return text ?? "";
+                default:
+                    return "";
+            }
+        }
+
+        public static string? GetVoice(JsonNode? node)
+        {
+            if (node is JsonObject obj && obj["voice"] is JsonValue value && value.TryGetValue<string>(out string? voice))
+            {
+                return voice;
+            }
+
+            return null;
+        }
+
+        public static bool TryGetTeleport(JsonNode? node, out TeleportDef? teleport)
+        {
+            teleport = null;
+            if (node is not JsonObject obj || obj["teleport"] is not JsonObject tp)
+            {
+                return false;
+            }
+
+            teleport = ParseTeleport(tp);
+            return true;
+        }
+
+        public static TeleportDef ParseTeleport(JsonObject obj)
+        {
+            return new TeleportDef
+            {
+                Map = obj["map"]?.GetValue<string>() ?? "",
+                X = ReadInt(obj, "x"),
+                Y = ReadInt(obj, "y"),
+                Announcement = obj["announcement"]?.GetValue<string>()
+            };
+        }
+
+        private static int ReadInt(JsonObject obj, string name)
+        {
+            try
+            {
+                return obj[name]?.GetValue<int>() ?? 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        public static JsonObject ToJson(TeleportDef teleport)
+        {
+            return new JsonObject
+            {
+                ["map"] = teleport.Map,
+                ["x"] = teleport.X,
+                ["y"] = teleport.Y,
+                ["announcement"] = teleport.Announcement ?? ""
+            };
+        }
+
+        /// <summary>把項目換成「新文字」，若原本是附配音的物件就保留配音欄位。</summary>
+        public static JsonNode MakeTextNode(JsonNode? existing, string text)
+        {
+            if (existing is JsonObject obj)
+            {
+                var clone = (JsonObject)obj.DeepClone();
+                clone["text"] = text;
+                return clone;
+            }
+
+            return JsonValue.Create(text) ?? JsonValue.Create("")!;
+        }
+
+        public static string Describe(JsonNode? node, int maxLength = 72)
+        {
+            if (TryGetTeleport(node, out TeleportDef? teleport) && teleport != null)
+            {
+                return $"[傳送] → {teleport.Map}（X {teleport.X}，Y {teleport.Y}）";
+            }
+
+            string text = GetText(node);
+            string? voice = GetVoice(node);
+            string prefix = voice != null ? $"[配音 {Path.GetFileName(voice)}] " : "";
+            string display = text.Length > maxLength ? text.Substring(0, maxLength) + "…" : text;
+            return prefix + display;
+        }
+    }
+}
