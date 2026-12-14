@@ -10,6 +10,9 @@ namespace AccessibleGridGame
     public class SettingsData
     {
         public bool VoiceEnabled { get; set; } = true;
+
+        /// <summary>走路時是否播放腳步聲；關掉後地圖會安靜很多，方便只聽 NVDA。</summary>
+        public bool FootstepEnabled { get; set; } = true;
     }
 
     /// <summary>
@@ -50,6 +53,22 @@ namespace AccessibleGridGame
                 }
 
                 data.VoiceEnabled = value;
+                Save();
+            }
+        }
+
+        /// <summary>走路是否播放腳步聲；只影響音效，不影響座標播報與劇情。</summary>
+        public static bool FootstepEnabled
+        {
+            get => data.FootstepEnabled;
+            set
+            {
+                if (data.FootstepEnabled == value)
+                {
+                    return;
+                }
+
+                data.FootstepEnabled = value;
                 Save();
             }
         }

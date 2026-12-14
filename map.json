@@ -94,6 +94,13 @@
       "events": [
         {
           "x": 5,
+          "y": 3,
+          "chapter": "第三段",
+          "hint": "葉凌天的木屋",
+          "autoTrigger": true
+        },
+        {
+          "x": 5,
           "y": 8,
           "hint": "下山山道",
           "teleport": {

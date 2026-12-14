@@ -5,12 +5,13 @@ using System.Windows.Forms;
 namespace AccessibleGridGame
 {
     /// <summary>
-    /// 設定畫面（UserControl）：目前提供配音開關，之後可繼續往下擴充。
+    /// 設定畫面（UserControl）：配音與腳步聲開關，之後可繼續往下擴充。
     /// 上下鍵選擇、Enter 切換、Esc 回主選單；不另開視窗。
     /// </summary>
     public class SettingsView : UserControl
     {
         private readonly Button btnVoice;
+        private readonly Button btnFootstep;
         private readonly Button btnBack;
         private readonly Button[] buttons;
         private int focusedIndex;
@@ -41,17 +42,29 @@ namespace AccessibleGridGame
             };
             btnVoice.Click += (_, _) => ToggleVoice();
 
+            btnFootstep = new Button();
+            btnFootstep.Location = new Point(80, 132);
+            btnFootstep.Size = new Size(200, 44);
+            btnFootstep.Font = new Font("微軟正黑體", 12);
+            btnFootstep.TabIndex = 2;
+            btnFootstep.GotFocus += (_, _) =>
+            {
+                focusedIndex = 1;
+                ScreenReader.Speak($"{btnFootstep.AccessibleName}。{btnFootstep.AccessibleDescription}");
+            };
+            btnFootstep.Click += (_, _) => ToggleFootstep();
+
             btnBack = new Button();
             btnBack.Text = "返回主選單(&B)";
-            btnBack.Location = new Point(80, 140);
+            btnBack.Location = new Point(80, 184);
             btnBack.Size = new Size(200, 44);
             btnBack.Font = new Font("微軟正黑體", 12);
-            btnBack.TabIndex = 2;
+            btnBack.TabIndex = 3;
             btnBack.AccessibleName = "返回主選單";
             btnBack.AccessibleDescription = "按下 Enter 回到主選單，按 Esc 也可以返回";
             btnBack.GotFocus += (_, _) =>
             {
-                focusedIndex = 1;
+                focusedIndex = 2;
                 ScreenReader.Speak($"{btnBack.AccessibleName}。{btnBack.AccessibleDescription}");
             };
             btnBack.Click += (_, _) =>
@@ -62,21 +75,23 @@ namespace AccessibleGridGame
 
             Label lblHint = new Label();
             lblHint.Text = "操作提示：上下方向鍵選擇，Enter 切換或返回，Esc 返回主選單";
-            lblHint.Location = new Point(30, 210);
+            lblHint.Location = new Point(30, 250);
             lblHint.AutoSize = true;
             lblHint.Font = new Font("微軟正黑體", 10);
             lblHint.ForeColor = Color.DimGray;
             lblHint.AccessibleName = "設定操作提示";
             lblHint.AccessibleDescription = lblHint.Text;
 
-            buttons = new[] { btnVoice, btnBack };
+            buttons = new[] { btnVoice, btnFootstep, btnBack };
 
             this.Controls.Add(lblTitle);
             this.Controls.Add(btnVoice);
+            this.Controls.Add(btnFootstep);
             this.Controls.Add(btnBack);
             this.Controls.Add(lblHint);
 
             UpdateVoiceButton();
+            UpdateFootstepButton();
         }
 
         /// <summary>由主 Form 切換到本畫面後呼叫：把焦點放回配音選項並朗讀目前狀態。</summary>
@@ -123,6 +138,19 @@ namespace AccessibleGridGame
                 : "配音已關閉。劇情將只使用 NVDA 朗讀。");
         }
 
+        /// <summary>切換腳步聲開關：只影響走路音效，座標與劇情播報照常。</summary>
+        private void ToggleFootstep()
+        {
+            bool enabled = !GameSettings.FootstepEnabled;
+            GameSettings.FootstepEnabled = enabled;
+            UiSounds.Configure();
+            UpdateFootstepButton();
+
+            ScreenReader.Speak(enabled
+                ? "腳步聲已開啟。走路時會播放腳步音效。"
+                : "腳步聲已關閉。走路只剩座標播報。");
+        }
+
         /// <summary>按鈕文字與無障礙說明跟著目前設定更新，NVDA 才不會報錯狀態。</summary>
         private void UpdateVoiceButton()
         {
@@ -137,6 +165,23 @@ namespace AccessibleGridGame
                 btnVoice.Text = "配音：關閉(&V)";
                 btnVoice.AccessibleName = "配音，目前關閉";
                 btnVoice.AccessibleDescription = "按下 Enter 開啟配音，劇情優先播放角色配音";
+            }
+        }
+
+        /// <summary>腳步聲按鈕的文字與說明同步目前設定。</summary>
+        private void UpdateFootstepButton()
+        {
+            if (GameSettings.FootstepEnabled)
+            {
+                btnFootstep.Text = "腳步聲：開啟(&F)";
+                btnFootstep.AccessibleName = "腳步聲，目前開啟";
+                btnFootstep.AccessibleDescription = "按下 Enter 關閉走路音效，只保留座標播報";
+            }
+            else
+            {
+                btnFootstep.Text = "腳步聲：關閉(&F)";
+                btnFootstep.AccessibleName = "腳步聲，目前關閉";
+                btnFootstep.AccessibleDescription = "按下 Enter 開啟走路音效";
             }
         }
     }
