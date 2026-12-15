@@ -26,10 +26,10 @@ namespace DevForge
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(520, 330);
+            ClientSize = new Size(520, 320);
 
             Controls.Add(Fields.Text("目標地圖", 16, 10, 460));
-            mapCombo = Fields.Combo("目標地圖", 16, 34, 320);
+            mapCombo = Fields.Combo("目標地圖", 16, 10, 320);
             mapCombo.Items.AddRange(mapNames.Cast<object>().ToArray());
             if (!string.IsNullOrWhiteSpace(working.Map))
             {
@@ -39,17 +39,18 @@ namespace DevForge
             {
                 mapCombo.SelectedIndex = 0;
             }
+            Controls.Add(mapCombo);
 
-            Controls.Add(Fields.Text("目標 X 座標", 16, 80));
-            xBox = Fields.Number("目標 X 座標", 16, 104, 0, 999, working.X);
+            Controls.Add(Fields.Text("目標 X 座標", 16, 78));
+            xBox = Fields.Number("目標 X 座標", 16, 78, 0, 999, working.X);
             Controls.Add(xBox);
 
-            Controls.Add(Fields.Text("目標 Y 座標", 140, 80));
-            yBox = Fields.Number("目標 Y 座標", 140, 104, 0, 999, working.Y);
+            Controls.Add(Fields.Text("目標 Y 座標", 140, 78));
+            yBox = Fields.Number("目標 Y 座標", 140, 78, 0, 999, working.Y);
             Controls.Add(yBox);
 
-            Controls.Add(Fields.Text("傳送後的提示訊息", 16, 150, 460));
-            announcementBox = Fields.Input("傳送後的提示訊息", 16, 174, 476);
+            Controls.Add(Fields.Text("傳送後的播報訊息", 16, 148, 460));
+            announcementBox = Fields.Input("傳送後的播報訊息", 16, 148, 476);
             announcementBox.Text = working.Announcement ?? "";
             Controls.Add(announcementBox);
 
