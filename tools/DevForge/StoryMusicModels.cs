@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DevForge
 {
@@ -24,6 +25,9 @@ namespace DevForge
         /// <summary>播到包含這段文字的句子為止；空白代表到劇情結束。</summary>
         public string? StopAt { get; set; }
 
+        /// <summary>可疊加的附加音軌：環境音、砍殺聲、第二旋律都放這裡。</summary>
+        public List<StoryMusicCueData> Layers { get; set; } = new List<StoryMusicCueData>();
+
         public StoryMusicCueData Clone()
         {
             return new StoryMusicCueData
@@ -32,7 +36,8 @@ namespace DevForge
                 Volume = Volume,
                 Loop = Loop,
                 StartAt = StartAt,
-                StopAt = StopAt
+                StopAt = StopAt,
+                Layers = Layers.Select(layer => layer.Clone()).ToList()
             };
         }
 
@@ -42,7 +47,23 @@ namespace DevForge
             string loop = Loop ? "循環" : "播一次";
             string start = string.IsNullOrWhiteSpace(StartAt) ? "從頭" : $"從「{Clip(StartAt)}」";
             string stop = string.IsNullOrWhiteSpace(StopAt) ? "到結束" : $"到「{Clip(StopAt)}」";
-            return $"音樂 {PathName(Music)}，音量 {volume}，{loop}，{start}開始，{stop}停止";
+            string summary = $"音樂 {PathName(Music)}，音量 {volume}，{loop}，{start}開始，{stop}停止";
+            if (Layers.Count > 0)
+            {
+                summary += $"，另有 {Layers.Count} 條疊加音軌";
+            }
+
+            return summary;
+        }
+
+        public string LayersSummary()
+        {
+            if (Layers.Count == 0)
+            {
+                return "無附加音軌";
+            }
+
+            return string.Join("；", Layers.Select((layer, index) => $"第 {index + 1} 層：{layer.Summary()}"));
         }
 
         private static string PathName(string? path)

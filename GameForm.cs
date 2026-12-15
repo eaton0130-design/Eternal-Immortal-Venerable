@@ -524,6 +524,16 @@ namespace AccessibleGridGame
                     return $"這裡有事件，按 Enter 進入{mapEvent.PlayedTeleport.Map}。";
                 }
 
+                if (!HasPlayedChapter(mapEvent) && IsChapterLocked(mapEvent, out string? lockedBy))
+                {
+                    return $"這裡有事件，但要先完成「{lockedBy}」才會輪到這段劇情。";
+                }
+
+                if (!HasPlayedChapter(mapEvent))
+                {
+                    return "這裡有事件，走進這一格會自動開始劇情。";
+                }
+
                 return "";
             }
 
@@ -539,6 +549,11 @@ namespace AccessibleGridGame
                     return string.IsNullOrWhiteSpace(mapEvent.PlayedMessage)
                         ? ""
                         : "這裡可以互動，按 Enter 查看。";
+                }
+
+                if (IsChapterLocked(mapEvent, out string? chapterBlock))
+                {
+                    return $"這裡有事件，要先完成「{chapterBlock}」才會輪到這段劇情。";
                 }
 
                 return "這裡有事件，按 Enter 開始劇情。";
@@ -669,9 +684,18 @@ namespace AccessibleGridGame
             }
 
             // 播過的章節不再攔截腳步；否則重開遊戲走回木屋會聽到「已經體驗過了」。
-            if (string.IsNullOrWhiteSpace(mapEvent.Chapter)
-                || HasPlayedChapter(mapEvent)
-                || !autoTriggeredChapters.Add(mapEvent.Chapter))
+            if (string.IsNullOrWhiteSpace(mapEvent.Chapter) || HasPlayedChapter(mapEvent))
+            {
+                return false;
+            }
+
+            // 前置章節沒完成就先別硬闖，免得劇情像被洗牌的撲克牌。
+            if (IsChapterLocked(mapEvent, out _))
+            {
+                return false;
+            }
+
+            if (!autoTriggeredChapters.Add(mapEvent.Chapter))
             {
                 return false;
             }
@@ -686,6 +710,22 @@ namespace AccessibleGridGame
         {
             return !string.IsNullOrWhiteSpace(mapEvent.Chapter)
                 && StoryView.PlayedChapterNames.Contains(mapEvent.Chapter, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// 劇情順序鎖：前面的章節沒看完，後面的先別亂跑。
+        /// 沒有章節的事件（純傳送／純互動）不受影響。
+        /// </summary>
+        private static bool IsChapterLocked(MapEvent mapEvent, out string? blockingChapter)
+        {
+            blockingChapter = null;
+            if (string.IsNullOrWhiteSpace(mapEvent.Chapter) || HasPlayedChapter(mapEvent))
+            {
+                return false;
+            }
+
+            blockingChapter = StoryView.GetBlockingChapter(mapEvent.Chapter);
+            return blockingChapter != null;
         }
 
         private void EnterStoryFromCurrentEvent()
@@ -717,6 +757,12 @@ namespace AccessibleGridGame
             if (mapEvent.AutoTrigger && !(played && mapEvent.PlayedTeleport != null))
             {
                 string autoHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
+                if (IsChapterLocked(mapEvent, out string? lockedBy))
+                {
+                    Say($"{autoHint}。這裡的劇情還沒輪到你，要先完成「{lockedBy}」。");
+                    return;
+                }
+
                 Say(played
                     ? $"{autoHint}。這裡的劇情已經看過了。"
                     : $"{autoHint}。走進這一格會自動開始劇情。");
@@ -724,6 +770,13 @@ namespace AccessibleGridGame
             }
 
             // 真正發生動作才播：開門、開劇情、拿東西都算。
+            // 但順序沒到就先擋下來，不播音效也不放行，避免玩家硬闖。
+            if (IsChapterLocked(mapEvent, out string? blockingChapter))
+            {
+                Say($"你還不能觸發「{mapEvent.Chapter}」，要先完成「{blockingChapter}」。");
+                return;
+            }
+
             PlayEventSfx(mapEvent);
 
             if (played)
@@ -878,6 +931,10 @@ namespace AccessibleGridGame
                 {
                     Say($"{autoHint}。這裡的劇情已經看過了。");
                 }
+                else if (IsChapterLocked(mapEvent, out string? blockingChapter))
+                {
+                    Say($"{autoHint}。需要先完成「{blockingChapter}」，走到這一格還不會自動開始。");
+                }
                 else
                 {
                     Say($"{autoHint}。走進這一格會自動開始劇情。");
@@ -905,8 +962,15 @@ namespace AccessibleGridGame
                 return;
             }
 
-            string storyHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
-            Say($"{storyHint}。按 Enter 開始劇情。");
+            if (IsChapterLocked(mapEvent, out string? chapterBlock))
+            {
+                string storyHint = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
+                Say($"{storyHint}。要先完成「{chapterBlock}」，才會輪到這段劇情。");
+                return;
+            }
+
+            string storyName = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "事件" : mapEvent.Hint;
+            Say($"{storyName}。按 Enter 開始劇情。");
         }
     }
 }

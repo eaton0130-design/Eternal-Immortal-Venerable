@@ -245,28 +245,54 @@ namespace DevForge
 
                 JsonArray? array = story[chapter] as JsonArray;
 
-                if (string.IsNullOrWhiteSpace(cue.Music))
+                bool hasAnyTrack = !string.IsNullOrWhiteSpace(cue.Music);
+                if (hasAnyTrack)
                 {
-                    results.Add(Warning(project, $"章節「{chapter}」的配樂資料沒有 music 路徑，等於沒配樂。", project.StoryMusicPath));
-                    continue;
+                    configured++;
+                    CheckMusicCue(project, chapter, array, cue, "背景音樂", results);
+                }
+                else if (cue.Layers.Count == 0)
+                {
+                    results.Add(Warning(project, $"章節「{chapter}」的配樂資料沒有 music 路徑也沒有疊加音軌，等於沒配樂。", project.StoryMusicPath));
                 }
 
-                configured++;
-                CheckFile(project, cue.Music, $"章節「{chapter}」的背景音樂", results);
-
-                if (cue.Volume.HasValue && (cue.Volume.Value < 0f || cue.Volume.Value > 1f))
+                for (int i = 0; i < cue.Layers.Count; i++)
                 {
-                    results.Add(Warning(
-                        project,
-                        $"章節「{chapter}」的音量 {cue.Volume.Value} 超出 0～1，遊戲會自動縮到範圍內。",
-                        project.StoryMusicPath));
-                }
+                    StoryMusicCueData layer = cue.Layers[i];
+                    string label = $"第 {i + 1} 條疊加音軌";
+                    if (string.IsNullOrWhiteSpace(layer.Music))
+                    {
+                        results.Add(Warning(project, $"章節「{chapter}」的{label}沒有 music 路徑，會被忽略。", project.StoryMusicPath));
+                        continue;
+                    }
 
-                CheckMusicMarker(project, chapter, array, cue.StartAt, "開始", "從頭播", results);
-                CheckMusicMarker(project, chapter, array, cue.StopAt, "停止", "播到結束", results);
+                    CheckMusicCue(project, chapter, array, layer, label, results);
+                }
             }
 
-            results.Add(Info(project, $"story_music.json 正常：{configured} 章有配樂。", project.StoryMusicPath));
+            results.Add(Info(project, $"story_music.json 正常：{configured} 章有主配樂（疊加音軌另計）。", project.StoryMusicPath));
+        }
+
+        private static void CheckMusicCue(
+            ForgeProject project,
+            string chapter,
+            JsonArray? array,
+            StoryMusicCueData cue,
+            string label,
+            List<CheckResult> results)
+        {
+            CheckFile(project, cue.Music, $"章節「{chapter}」的{label}", results);
+
+            if (cue.Volume.HasValue && (cue.Volume.Value < 0f || cue.Volume.Value > 1f))
+            {
+                results.Add(Warning(
+                    project,
+                    $"章節「{chapter}」的{label}音量 {cue.Volume.Value} 超出 0～1，遊戲會自動縮到範圍內。",
+                    project.StoryMusicPath));
+            }
+
+            CheckMusicMarker(project, chapter, array, cue.StartAt, "開始", "從頭播", results);
+            CheckMusicMarker(project, chapter, array, cue.StopAt, "停止", "播到結束", results);
         }
 
         private static void CheckMusicMarker(
@@ -283,8 +309,15 @@ namespace DevForge
                 return;
             }
 
-            bool found = array.Any(node =>
-                StoryNode.GetText(node).IndexOf(marker, StringComparison.Ordinal) >= 0);
+            bool found = false;
+            foreach (JsonNode? node in array)
+            {
+                if (StoryNode.GetText(node).IndexOf(marker, StringComparison.Ordinal) >= 0)
+                {
+                    found = true;
+                    break;
+                }
+            }
 
             if (!found)
             {

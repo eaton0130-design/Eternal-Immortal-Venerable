@@ -16,6 +16,7 @@ namespace AccessibleGridGame
     {
         // 只要遊戲不關閉重開，播放過的劇情段落名稱都會被記在這裡
         private static readonly HashSet<string> playedChapters = new HashSet<string>();
+        private static List<string> chapterOrder = new List<string>();
 
         /// <summary>給存檔使用的已播放章節快照。</summary>
         public static IReadOnlyCollection<string> PlayedChapterNames => playedChapters;
@@ -39,12 +40,116 @@ namespace AccessibleGridGame
             playedChapters.Clear();
         }
 
+        /// <summary>
+        /// 章節解鎖規則：story.json 裡排在前面的章節都播過，這一章才算解鎖。
+        /// 這樣玩家就不會踩到「第五段」卻漏看「第三段」，劇情不會像被洗牌的撲克牌。
+        /// </summary>
+        public static bool IsChapterUnlocked(string chapterName)
+        {
+            EnsureChapterOrder();
+            if (chapterOrder.Count == 0)
+            {
+                return true;
+            }
+
+            int index = chapterOrder.IndexOf(chapterName);
+            if (index <= 0)
+            {
+                // 第一章、或不在清單裡的章節：不擋路，避免資料異常把人鎖死。
+                return true;
+            }
+
+            for (int i = 0; i < index; i++)
+            {
+                if (!playedChapters.Contains(chapterOrder[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>回傳玩家還沒完成的前一章名稱；都解鎖時回傳 null。</summary>
+        public static string? GetBlockingChapter(string chapterName)
+        {
+            EnsureChapterOrder();
+            int index = chapterOrder.IndexOf(chapterName);
+            if (index <= 0)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < index; i++)
+            {
+                if (!playedChapters.Contains(chapterOrder[i]))
+                {
+                    return chapterOrder[i];
+                }
+            }
+
+            return null;
+        }
+
+        private static void EnsureChapterOrder()
+        {
+            if (chapterOrder.Count > 0)
+            {
+                return;
+            }
+
+            try
+            {
+                string jsonPath = ResolveStoryPath();
+                if (jsonPath.Length == 0)
+                {
+                    return;
+                }
+
+                string jsonContent = File.ReadAllText(jsonPath);
+                using var document = JsonDocument.Parse(jsonContent);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return;
+                }
+
+                var names = new List<string>();
+                foreach (JsonProperty property in document.RootElement.EnumerateObject())
+                {
+                    names.Add(property.Name);
+                }
+
+                chapterOrder = names;
+            }
+            catch
+            {
+                // 順序讀不到就不鎖章節，寧可放行也別把玩家卡死。
+            }
+        }
+
+        private static string ResolveStoryPath()
+        {
+            string jsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "story.json");
+            if (File.Exists(jsonPath))
+            {
+                return jsonPath;
+            }
+
+            if (File.Exists("story.json"))
+            {
+                return "story.json";
+            }
+
+            return "";
+        }
+
         private List<StoryEntry> currentEntries = new List<StoryEntry>();
         private List<string?> currentLines = new List<string?>();
         private int currentIndex;
         private StoryMusicCue? activeMusicCue;
         private List<StorySfxCue> activeSfx = new List<StorySfxCue>();
         private readonly SoundEffectPlayer sfxPlayer = new SoundEffectPlayer();
+        private const string MainMusicSlot = "story:main";
         private string chapterName = "";
         private readonly Label lblDialogue;
         private readonly Label lblHint;
@@ -89,7 +194,7 @@ namespace AccessibleGridGame
         public void Play(string targetChapter)
         {
             StopVoice();
-            BackgroundMusic.Stop();
+            BackgroundMusic.StopAllStorySlots();
             chapterName = targetChapter;
             currentEntries = new List<StoryEntry>();
             currentLines = new List<string?>();
@@ -288,7 +393,7 @@ namespace AccessibleGridGame
             }
 
             finished = true;
-            BackgroundMusic.Stop();
+            BackgroundMusic.StopAllStorySlots();
             StopVoice();
             Completed?.Invoke(pendingTeleport);
         }
@@ -303,15 +408,18 @@ namespace AccessibleGridGame
                 return;
             }
 
-            // 2. 讀取 story.json 檔案
-            string jsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "story.json");
-            if (!File.Exists(jsonPath))
+            // 1.5 順序鎖：前一章沒看完，後面的先排隊，別插隊。
+            string? blockingChapter = GetBlockingChapter(chapterName);
+            if (blockingChapter != null)
             {
-                // 若在 VS Code 開發模式執行，嘗試往專案根目錄尋找
-                jsonPath = "story.json";
+                Say($"現在還不能觸發「{chapterName}」，要先完成「{blockingChapter}」。");
+                Complete();
+                return;
             }
 
-            if (!File.Exists(jsonPath))
+            // 2. 讀取 story.json 檔案
+            string jsonPath = ResolveStoryPath();
+            if (jsonPath.Length == 0)
             {
                 Say("找不到 story.json 劇情檔案！請確認檔案放在程式同目錄下。");
                 Complete();
@@ -414,27 +522,46 @@ namespace AccessibleGridGame
         {
             if (finished || activeMusicCue == null || currentIndex < 0 || currentIndex >= currentLines.Count)
             {
-                BackgroundMusic.Stop();
+                BackgroundMusic.StopAllStorySlots();
                 return;
             }
 
+            UpdateMusicTrack(MainMusicSlot, activeMusicCue, currentLines, currentIndex);
+
+            for (int i = 0; i < activeMusicCue.Layers.Count; i++)
+            {
+                UpdateMusicTrack($"story:layer:{i}", activeMusicCue.Layers[i], currentLines, currentIndex);
+            }
+        }
+
+        /// <summary>
+        /// 一條音軌各自判斷 startAt／stopAt，並播在自己的插槽。
+        /// 同一插槽同一首只調音量，避免每按一次 Enter 就把旋律重頭斬掉。
+        /// </summary>
+        private static void UpdateMusicTrack(
+            string slot,
+            StoryMusicCue cue,
+            IReadOnlyList<string?> lines,
+            int currentIndex)
+        {
             bool shouldPlay = StoryMusic.ShouldPlay(
-                activeMusicCue,
-                currentLines,
+                cue,
+                lines,
                 currentIndex,
                 out int _,
                 out int _);
 
             if (!shouldPlay)
             {
-                BackgroundMusic.Stop();
+                BackgroundMusic.Stop(slot);
                 return;
             }
 
             BackgroundMusic.Play(
-                activeMusicCue.Music,
-                StoryMusic.ResolveVolume(activeMusicCue),
-                activeMusicCue.Loop);
+                slot,
+                cue.Music,
+                StoryMusic.ResolveVolume(cue),
+                cue.Loop);
         }
 
         /// <summary>

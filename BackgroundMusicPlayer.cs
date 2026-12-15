@@ -214,36 +214,102 @@ namespace AccessibleGridGame
         }
     }
 
-    /// <summary>全域背景音樂：地圖與劇情共用同一條音軌，切換場景時不會兩首一起打架。</summary>
+    /// <summary>
+    /// 全域背景音樂：預設插槽給地圖/選單共用（同一時間一首，互不打架），
+    /// 也支援具名插槽讓劇情把多條音軌疊起來（BGM + 環境音 + 砍殺氛圍之類）。
+    /// </summary>
     public static class BackgroundMusic
     {
-        private static BackgroundMusicPlayer? player;
+        private const string DefaultSlot = "__default__";
+        private static readonly Dictionary<string, BackgroundMusicPlayer> players =
+            new Dictionary<string, BackgroundMusicPlayer>(StringComparer.Ordinal);
 
-        private static BackgroundMusicPlayer Player => player ??= new BackgroundMusicPlayer();
+        private static BackgroundMusicPlayer GetPlayer(string slot)
+        {
+            if (!players.TryGetValue(slot, out BackgroundMusicPlayer? player))
+            {
+                player = new BackgroundMusicPlayer();
+                players[slot] = player;
+            }
+
+            return player;
+        }
 
         public static void Play(
             string? spec,
             float volume = BackgroundMusicPlayer.DefaultVolume,
             bool loop = true)
         {
+            Play(DefaultSlot, spec, volume, loop);
+        }
+
+        /// <summary>播放到指定插槽；同插槽同一首只調音量不重播，不同插槽可同時響。</summary>
+        public static void Play(
+            string slot,
+            string? spec,
+            float volume = BackgroundMusicPlayer.DefaultVolume,
+            bool loop = true)
+        {
+            if (string.IsNullOrWhiteSpace(slot))
+            {
+                slot = DefaultSlot;
+            }
+
             if (string.IsNullOrWhiteSpace(spec))
             {
-                Stop();
+                Stop(slot);
                 return;
             }
 
-            Player.Play(spec, volume, loop);
+            GetPlayer(slot).Play(spec, volume, loop);
         }
 
         public static void Stop()
         {
-            player?.Stop();
+            Stop(DefaultSlot);
+        }
+
+        public static void Stop(string slot)
+        {
+            if (string.IsNullOrWhiteSpace(slot))
+            {
+                slot = DefaultSlot;
+            }
+
+            if (players.TryGetValue(slot, out BackgroundMusicPlayer? player))
+            {
+                player.Stop();
+            }
+        }
+
+        /// <summary>
+        /// 停掉所有劇情插槽（劇情結束/切場景時用），保留預設插槽讓地圖音樂無縫接手。
+        /// </summary>
+        public static void StopAllStorySlots()
+        {
+            var slots = new List<string>();
+            foreach (string slot in players.Keys)
+            {
+                if (!string.Equals(slot, DefaultSlot, StringComparison.Ordinal))
+                {
+                    slots.Add(slot);
+                }
+            }
+
+            foreach (string slot in slots)
+            {
+                players[slot].Stop();
+            }
         }
 
         public static void Shutdown()
         {
-            player?.Dispose();
-            player = null;
+            foreach (BackgroundMusicPlayer player in players.Values)
+            {
+                player.Dispose();
+            }
+
+            players.Clear();
         }
     }
 }

@@ -6,12 +6,12 @@ using System.Text.Json;
 namespace AccessibleGridGame
 {
     /// <summary>
-    /// 單章劇情的配樂設定（對應 story_music.json 的其中一個 Value）。
+    /// 一條劇情音軌的設定（主配樂或疊加層都共用）。
     /// 全部可選：沒寫 music 就安靜，沒寫 startAt 就從第一句，沒寫 stopAt 就播到劇情結束。
     /// </summary>
     public sealed class StoryMusicCue
     {
-        /// <summary>音樂檔路徑，相對於輸出目錄；留空等於這章不播。</summary>
+        /// <summary>音樂檔路徑，相對於輸出目錄；留空等於這條音軌不播。</summary>
         public string? Music { get; set; }
 
         /// <summary>音量 0～1，預設 0.2。</summary>
@@ -25,6 +25,12 @@ namespace AccessibleGridGame
 
         /// <summary>碰到「包含這段文字」的句子時停止；不填代表播到本段結束。</summary>
         public string? StopAt { get; set; }
+
+        /// <summary>
+        /// 可疊加的附加音軌（環境音、砍殺聲、第二首旋律……）。
+        /// 每層有自己的 startAt／stopAt，會和主配樂同時響，不會互相替代。
+        /// </summary>
+        public List<StoryMusicCue> Layers { get; set; } = new List<StoryMusicCue>();
     }
 
     /// <summary>
