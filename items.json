@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "flying_sword",
+      "name": "飛劍",
+      "description": "一把可御使的飛劍，劍身輕靈。",
+      "canEquip": true
+    },
+    {
+      "id": "kunyao_lock",
+      "name": "捆妖鎖",
+      "description": "此繩索可以捆住低階妖魔，中階妖魔也可勉強捆住一時。",
+      "canEquip": false
+    }
+  ]
+}

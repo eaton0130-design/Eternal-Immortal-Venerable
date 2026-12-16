@@ -1,6 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 
 namespace AccessibleGridGame
 {
@@ -12,17 +14,35 @@ namespace AccessibleGridGame
         public bool CanEquip { get; set; }
     }
 
+    internal sealed class ItemCatalogFile
+    {
+        public List<ItemDef> Items { get; set; } = new List<ItemDef>();
+    }
+
     /// <summary>
-    /// 玩家背包與裝備狀態（靜態，跟存檔一起存取）。
+    /// 玩家背包與裝備狀態（含存檔還原）。道具定義由 items.json 載入，缺檔時使用內建預設值。
     /// </summary>
     public static class PlayerInventory
     {
-        public static readonly ItemDef FlyingSword = new ItemDef
+        private static readonly object CatalogLock = new object();
+        private static Dictionary<string, ItemDef>? catalog;
+
+        private static readonly ItemDef[] DefaultItems = new[]
         {
-            Id = "flying_sword",
-            Name = "飛劍",
-            Description = "一把可御使的飛劍，輕盈鋒利。",
-            CanEquip = true
+            new ItemDef
+            {
+                Id = "flying_sword",
+                Name = "飛劍",
+                Description = "一把可御使的飛劍，劍身輕靈。",
+                CanEquip = true
+            },
+            new ItemDef
+            {
+                Id = "kunyao_lock",
+                Name = "捆妖鎖",
+                Description = "此繩索可以捆住低階妖魔，中階妖魔也可勉強捆住一時。",
+                CanEquip = false
+            }
         };
 
         private static readonly List<ItemDef> items = new List<ItemDef>();
@@ -33,12 +53,35 @@ namespace AccessibleGridGame
 
         public static IReadOnlyList<ItemDef> Items => items;
 
+        public static ItemDef FlyingSword => GetDefinition("flying_sword") ?? Clone(DefaultItems[0]);
+
+        public static ItemDef? GetDefinition(string? id)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                return null;
+            }
+
+            Dictionary<string, ItemDef> map = EnsureCatalog();
+            return map.TryGetValue(id, out ItemDef? def) ? Clone(def) : null;
+        }
+
         public static void Reset()
         {
             BagUnlocked = false;
             EquipmentUnlocked = false;
             EquippedItemId = null;
             items.Clear();
+        }
+
+        public static void UnlockBag()
+        {
+            BagUnlocked = true;
+        }
+
+        public static void UnlockEquipment()
+        {
+            EquipmentUnlocked = true;
         }
 
         public static void UnlockBagAndEquipment()
@@ -117,7 +160,7 @@ namespace AccessibleGridGame
             {
                 foreach (string id in itemIds)
                 {
-                    ItemDef? def = BuiltInById(id);
+                    ItemDef? def = GetDefinition(id);
                     if (def != null)
                     {
                         AddItem(def);
@@ -136,14 +179,73 @@ namespace AccessibleGridGame
             return items.Select(i => i.Id).ToList();
         }
 
-        private static ItemDef? BuiltInById(string id)
+        private static Dictionary<string, ItemDef> EnsureCatalog()
         {
-            if (string.Equals(id, FlyingSword.Id, StringComparison.Ordinal))
+            lock (CatalogLock)
             {
-                return FlyingSword;
+                if (catalog != null)
+                {
+                    return catalog;
+                }
+
+                catalog = LoadCatalog();
+                return catalog;
+            }
+        }
+
+        private static Dictionary<string, ItemDef> LoadCatalog()
+        {
+            var map = new Dictionary<string, ItemDef>(StringComparer.Ordinal);
+            foreach (ItemDef item in DefaultItems)
+            {
+                AddToCatalog(map, item);
             }
 
-            return null;
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "items.json");
+            if (!File.Exists(path))
+            {
+                path = "items.json";
+            }
+
+            if (!File.Exists(path))
+            {
+                return map;
+            }
+
+            try
+            {
+                string json = File.ReadAllText(path);
+                ItemCatalogFile? file = JsonSerializer.Deserialize<ItemCatalogFile>(json, new JsonSerializerOptions
+                {
+                    PropertyNameCaseInsensitive = true
+                });
+
+                if (file?.Items == null)
+                {
+                    return map;
+                }
+
+                foreach (ItemDef item in file.Items)
+                {
+                    AddToCatalog(map, item);
+                }
+            }
+            catch
+            {
+                // items.json 壞掉時退回內建預設值，避免遊戲崩潰。
+            }
+
+            return map;
+        }
+
+        private static void AddToCatalog(Dictionary<string, ItemDef> map, ItemDef? item)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Name))
+            {
+                return;
+            }
+
+            map[item.Id] = Clone(item);
         }
 
         private static ItemDef Clone(ItemDef item)

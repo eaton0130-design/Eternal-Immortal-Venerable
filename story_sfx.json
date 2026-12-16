@@ -5,5 +5,12 @@
       "sound": "sounds/take_sword.mp3",
       "volume": 1
     }
+  ],
+  "第三段": [
+    {
+      "line": "一個滿臉笑容、提著酒壺的人走了過來。",
+      "sound": "sounds/go up&down.ogg",
+      "volume": 1
+    }
   ]
 }

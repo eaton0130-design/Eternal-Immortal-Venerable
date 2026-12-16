@@ -858,17 +858,23 @@ namespace AccessibleGridGame
             Say("這裡沒有可互動的內容。");
         }
 
-        /// <summary>套用事件獎勵；有任何變化時回傳 true 並提供播報文字。</summary>
+        /// <summary>套用事件獎勵；若有實際變化時回傳 true 並輸出提示文字。</summary>
         private bool ApplyEventReward(MapEvent mapEvent, out string message)
         {
             var parts = new List<string>();
             bool changed = false;
 
-            if ((mapEvent.UnlockBag || mapEvent.UnlockEquipment)
-                && (!PlayerInventory.BagUnlocked || !PlayerInventory.EquipmentUnlocked))
+            if (mapEvent.UnlockBag && !PlayerInventory.BagUnlocked)
             {
-                PlayerInventory.UnlockBagAndEquipment();
-                parts.Add("已解鎖背包與裝備功能");
+                PlayerInventory.UnlockBag();
+                parts.Add("已解鎖背包");
+                changed = true;
+            }
+
+            if (mapEvent.UnlockEquipment && !PlayerInventory.EquipmentUnlocked)
+            {
+                PlayerInventory.UnlockEquipment();
+                parts.Add("已解鎖裝備功能");
                 changed = true;
             }
 
@@ -895,12 +901,7 @@ namespace AccessibleGridGame
 
         private static ItemDef? ResolveItemDef(string id)
         {
-            if (string.Equals(id, "flying_sword", StringComparison.OrdinalIgnoreCase))
-            {
-                return PlayerInventory.FlyingSword;
-            }
-
-            return null;
+            return PlayerInventory.GetDefinition(id);
         }
 
         private void TriggerEvent()
