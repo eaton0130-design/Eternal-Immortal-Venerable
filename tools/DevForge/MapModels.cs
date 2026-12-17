@@ -93,6 +93,10 @@ namespace DevForge
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool UnlockEquipment { get; set; }
 
+        /// <summary>事件獎勵解鎖玩家技能（skills.json 的 ID）。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? UnlockSkill { get; set; }
+
         public TeleportDef? Teleport { get; set; }
         public TeleportDef? PlayedTeleport { get; set; }
 
@@ -133,6 +137,10 @@ namespace DevForge
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool WinUnlockEquipment { get; set; }
 
+        /// <summary>戰鬥勝利解鎖玩家技能（skills.json 的 ID）。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WinUnlockSkill { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public TeleportDef? WinTeleport { get; set; }
 
@@ -158,6 +166,7 @@ namespace DevForge
                 GiveItem = GiveItem,
                 UnlockBag = UnlockBag,
                 UnlockEquipment = UnlockEquipment,
+                UnlockSkill = UnlockSkill,
                 Teleport = Teleport?.Clone(),
                 PlayedTeleport = PlayedTeleport?.Clone(),
                 Sfx = Sfx,
@@ -172,6 +181,7 @@ namespace DevForge
                 WinGiveItem = WinGiveItem,
                 WinUnlockBag = WinUnlockBag,
                 WinUnlockEquipment = WinUnlockEquipment,
+                WinUnlockSkill = WinUnlockSkill,
                 WinTeleport = WinTeleport?.Clone(),
                 LoseTeleport = LoseTeleport?.Clone(),
                 RemoveAfterWin = RemoveAfterWin,

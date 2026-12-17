@@ -69,6 +69,9 @@ namespace AccessibleGridGame
         public bool UnlockBag { get; set; }
         public bool UnlockEquipment { get; set; }
 
+        /// <summary>事件獎勵解鎖玩家技能（skills.json 的 ID）。</summary>
+        public string UnlockSkill { get; set; } = "";
+
         // 事件觸發時的音效：上山、下山、推門、拿劍都可以各都有自己的聲音。
         // SfxVolume 是倍率（1 為原音量），留空用 1；寫在 map.json 而不是 C# 裡。
         public string Sfx { get; set; } = "";
@@ -88,6 +91,10 @@ namespace AccessibleGridGame
         public string WinGiveItem { get; set; } = "";
         public bool WinUnlockBag { get; set; }
         public bool WinUnlockEquipment { get; set; }
+
+        /// <summary>戰鬥勝利解鎖玩家技能（skills.json 的 ID）。</summary>
+        public string WinUnlockSkill { get; set; } = "";
+
         public TeleportRequest? WinTeleport { get; set; }
         public TeleportRequest? LoseTeleport { get; set; }
         public bool RemoveAfterWin { get; set; } = true;
@@ -914,11 +921,10 @@ namespace AccessibleGridGame
                 return;
             }
 
-            // 飛劍技能需持有飛劍（純戰鬥模式例外；地圖模式要檢查）
-            if (string.Equals(skill.RequiresItem, "flying_sword", StringComparison.OrdinalIgnoreCase)
-                && !PlayerInventory.HasItem("flying_sword"))
+            // 地圖戰鬥要檢查技能解鎖狀態；純戰鬥模式（BattleView）依舊全技能解鎖。
+            if (!PlayerSkills.IsUsable(skill))
             {
-                Say("你還沒有飛劍，無法使用御劍飛擊。", true);
+                Say(PlayerSkills.LockedReason(skill), true);
                 return;
             }
 
@@ -1123,6 +1129,10 @@ namespace AccessibleGridGame
                 {
                     parts.Add($"獲得{def.Name}");
                 }
+            }
+            if (PlayerSkills.Unlock(ev.WinUnlockSkill))
+            {
+                parts.Add($"領悟了{FriendlySkillName(ev.WinUnlockSkill)}");
             }
             if (parts.Count > 0)
             {
@@ -1737,6 +1747,12 @@ namespace AccessibleGridGame
                 }
             }
 
+            if (PlayerSkills.Unlock(mapEvent.UnlockSkill))
+            {
+                parts.Add($"領悟了{FriendlySkillName(mapEvent.UnlockSkill)}");
+                changed = true;
+            }
+
             if (changed)
             {
                 ProgressChanged?.Invoke();
@@ -1751,6 +1767,13 @@ namespace AccessibleGridGame
         private static ItemDef? ResolveItemDef(string id)
         {
             return PlayerInventory.GetDefinition(id);
+        }
+
+        /// <summary>解鎖提示念中文技能名，找不到資料時至少念 ID，不要念空白。</summary>
+        private static string FriendlySkillName(string skillId)
+        {
+            SkillDef? skill = BattleCatalog.FindSkill(skillId);
+            return skill == null ? skillId : skill.Name;
         }
 
         private void TriggerEvent()

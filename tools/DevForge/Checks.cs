@@ -403,6 +403,16 @@ namespace DevForge
                 ? new HashSet<string>(StringComparer.Ordinal)
                 : new HashSet<string>(story.Select(pair => pair.Key), StringComparer.Ordinal);
 
+            // 事件會引用技能與敵人 ID；檔案本身的健康檢查在別的地方做，這裡只管引用是否找得到人。
+            SkillCatalogFile? skillCatalog = project.LoadSkills(out _);
+            HashSet<string> skillIds = new HashSet<string>(
+                skillCatalog?.Skills.Select(s => s.Id) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+            EnemyCatalogFile? enemyCatalog = project.LoadEnemies(out _);
+            HashSet<string> enemyIds = new HashSet<string>(
+                enemyCatalog?.Enemies.Select(e => e.Id) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
             var duplicateNames = maps.Maps
                 .GroupBy(m => m.Name, StringComparer.Ordinal)
                 .Where(g => g.Count() > 1)
@@ -509,6 +519,20 @@ namespace DevForge
                         results.Add(Warning(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 同時設定了章節與對話訊息，遊戲只會播劇情。", project.MapPath));
                     }
 
+                    string?[] unlockRefs = { ev.UnlockSkill, ev.WinUnlockSkill };
+                    foreach (string? refId in unlockRefs)
+                    {
+                        if (!string.IsNullOrWhiteSpace(refId) && !skillIds.Contains(refId!))
+                        {
+                            results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 引用不存在的技能「{refId}」。", project.MapPath));
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(ev.EnemyId) && !enemyIds.Contains(ev.EnemyId!))
+                    {
+                        results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 引用不存在的敵人「{ev.EnemyId}」。", project.MapPath));
+                    }
+
                     // 與 MapEditorView.IsEmptyEvent 同步： battles 遭遇、音效也算「有做事」。
                     // 故意不檢查 RemoveAfterWin：它預設是 true，加進來會讓所有事件都被當成非空。
                     if (string.IsNullOrWhiteSpace(ev.Chapter)
@@ -518,6 +542,7 @@ namespace DevForge
                         && string.IsNullOrWhiteSpace(ev.GiveItem)
                         && !ev.UnlockBag
                         && !ev.UnlockEquipment
+                        && string.IsNullOrWhiteSpace(ev.UnlockSkill)
                         && string.IsNullOrWhiteSpace(ev.Sfx)
                         && ev.SfxVolume == null
                         && string.IsNullOrWhiteSpace(ev.EnemyId)
@@ -531,7 +556,8 @@ namespace DevForge
                         && ev.WinTeleport == null
                         && ev.LoseTeleport == null
                         && !ev.WinUnlockBag
-                        && !ev.WinUnlockEquipment)
+                        && !ev.WinUnlockEquipment
+                        && string.IsNullOrWhiteSpace(ev.WinUnlockSkill))
                     {
                         results.Add(Warning(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 的事件沒有做任何事。", project.MapPath));
                     }

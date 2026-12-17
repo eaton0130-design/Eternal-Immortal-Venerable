@@ -338,6 +338,90 @@ namespace DevForge
             }
         }
 
+        // ---------- 敵人與玩家技能 ----------
+
+        public EnemyCatalogFile? LoadEnemies(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(EnemiesPath))
+                {
+                    error = "找不到 enemies.json。";
+                    return null;
+                }
+
+                EnemyCatalogFile? file = JsonSerializer.Deserialize<EnemyCatalogFile>(
+                    File.ReadAllText(EnemiesPath), MapOptions);
+                if (file == null)
+                {
+                    error = "enemies.json 內容是空的。";
+                }
+                return file;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 enemies.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveEnemies(EnemyCatalogFile data, out string? error)
+        {
+            return SaveBattleCatalog(EnemiesPath, data, out error);
+        }
+
+        public SkillCatalogFile? LoadSkills(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(SkillsPath))
+                {
+                    error = "找不到 skills.json。";
+                    return null;
+                }
+
+                SkillCatalogFile? file = JsonSerializer.Deserialize<SkillCatalogFile>(
+                    File.ReadAllText(SkillsPath), MapOptions);
+                if (file == null)
+                {
+                    error = "skills.json 內容是空的。";
+                }
+                return file;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 skills.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveSkills(SkillCatalogFile data, out string? error)
+        {
+            return SaveBattleCatalog(SkillsPath, data, out error);
+        }
+
+        private bool SaveBattleCatalog<T>(string path, T data, out string? error)
+        {
+            error = null;
+            string temp = path + ".tmp";
+            try
+            {
+                Backup(path);
+                string json = JsonSerializer.Serialize(data, MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(temp, json, new UTF8Encoding(false));
+                File.Move(temp, path, true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                TryDelete(temp);
+                return false;
+            }
+        }
+
         // ---------- 戰鬥音效 ----------
 
         public bool LoadBattleAudioCatalogs(out JsonObject? enemies, out JsonObject? skills, out string? error)

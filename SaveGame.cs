@@ -20,6 +20,10 @@ namespace AccessibleGridGame
         public bool EquipmentUnlocked { get; set; }
         public List<string> InventoryItems { get; set; } = new List<string>();
         public string? EquippedItemId { get; set; }
+
+        /// <summary>事件獎勵解鎖的技能 ID；沒有 RequiresItem 的技能不進這個清單也算會。</summary>
+        public List<string> UnlockedSkills { get; set; } = new List<string>();
+
         public DateTime SavedAt { get; set; } = DateTime.Now;
     }
 
@@ -54,7 +58,13 @@ namespace AccessibleGridGame
         public static bool Exists => File.Exists(SavePath);
 
         /// <summary>寫入存檔；成功回傳 true，失敗（例如唯讀資料夾）回傳 false。</summary>
-        public static bool Save(string mapName, int x, int y, IEnumerable<string> playedChapters, IEnumerable<string> defeatedEncounters)
+        public static bool Save(
+            string mapName,
+            int x,
+            int y,
+            IEnumerable<string> playedChapters,
+            IEnumerable<string> defeatedEncounters,
+            IEnumerable<string>? unlockedSkills = null)
         {
             string tempPath = SavePath + ".tmp";
 
@@ -72,6 +82,9 @@ namespace AccessibleGridGame
                     EquipmentUnlocked = PlayerInventory.EquipmentUnlocked,
                     InventoryItems = PlayerInventory.ExportItemIds(),
                     EquippedItemId = PlayerInventory.GetEquipped()?.Id,
+                    UnlockedSkills = unlockedSkills == null
+                        ? PlayerSkills.Export()
+                        : new List<string>(unlockedSkills),
                     SavedAt = DateTime.Now
                 };
 
@@ -127,6 +140,7 @@ namespace AccessibleGridGame
                 loaded.PlayedChapters ??= new List<string>();
                 loaded.DefeatedEncounters ??= new List<string>();
                 loaded.InventoryItems ??= new List<string>();
+                loaded.UnlockedSkills ??= new List<string>();
                 data = loaded;
                 return true;
             }

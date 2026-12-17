@@ -213,6 +213,9 @@ namespace DevForge
         private readonly TextBox itemBox;
         private readonly CheckBox bagCheck;
         private readonly CheckBox equipCheck;
+        private readonly ComboBox unlockSkillCombo;
+        private readonly ComboBox winUnlockSkillCombo;
+        private readonly Dictionary<string, string> skillIdsByLabel = new Dictionary<string, string>();
         private readonly Label teleportLabel;
         private readonly Label playedTeleportLabel;
         private readonly TextBox enemyIdBox;
@@ -243,6 +246,17 @@ namespace DevForge
             working = source.Clone();
             this.mapNames = mapNames;
 
+            // 技能下拉直接讀 skills.json；工坊剛新增的技能不用重開就能選。
+            SkillCatalogFile? skillCatalog = project.LoadSkills(out _);
+            if (skillCatalog != null)
+            {
+                foreach (SkillDef skill in skillCatalog.Skills)
+                {
+                    string label = skill.ToString();
+                    skillIdsByLabel[label] = skill.Id;
+                }
+            }
+
             Text = title;
             Font = Ui.BaseFont;
             StartPosition = FormStartPosition.CenterParent;
@@ -250,14 +264,14 @@ namespace DevForge
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(760, 920);
+            ClientSize = new Size(760, 980);
 
             // 基本
             var basic = new GroupBox
             {
                 Text = "基本設定",
                 Location = new Point(12, 8),
-                Size = new Size(528, 340),
+                Size = new Size(720, 340),
                 Font = Ui.BaseFont,
                 AccessibleName = "基本設定"
             };
@@ -334,7 +348,7 @@ namespace DevForge
             {
                 Text = "獎勵與解鎖",
                 Location = new Point(12, 356),
-                Size = new Size(528, 102),
+                Size = new Size(720, 140),
                 Font = Ui.BaseFont,
                 AccessibleName = "獎勵與解鎖"
             };
@@ -366,11 +380,37 @@ namespace DevForge
             };
             reward.Controls.Add(equipCheck);
 
-            // 傳送
+            reward.Controls.Add(Fields.Text("踩到事件時解鎖的技能", 16, 70, 280));
+            unlockSkillCombo = new ComboBox
+            {
+                Location = new Point(16, 96),
+                Size = new Size(280, 28),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = Ui.BaseFont,
+                AccessibleName = "踩到事件時解鎖的技能",
+                AccessibleDescription = "沒有 RequiresItem 的技能本來就會；選這裡可以額外領悟技能"
+            };
+            FillSkillCombo(unlockSkillCombo, "(不使用)", working.UnlockSkill);
+            reward.Controls.Add(unlockSkillCombo);
+
+            reward.Controls.Add(Fields.Text("戰鬥勝利時解鎖的技能", 312, 70, 280));
+            winUnlockSkillCombo = new ComboBox
+            {
+                Location = new Point(312, 96),
+                Size = new Size(280, 28),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = Ui.BaseFont,
+                AccessibleName = "戰鬥勝利時解鎖的技能",
+                AccessibleDescription = "打贏這格的敵人後領悟技能，跟勝利後章節可以同時使用"
+            };
+            FillSkillCombo(winUnlockSkillCombo, "(不使用)", working.WinUnlockSkill);
+            reward.Controls.Add(winUnlockSkillCombo);
+
+            // 地圖戰鬥
             var encounter = new GroupBox
             {
                 Text = "地圖戰鬥（A1）",
-                Location = new Point(12, 352),
+                Location = new Point(12, 504),
                 Size = new Size(720, 244),
                 Font = Ui.BaseFont,
                 AccessibleName = "地圖戰鬥設定"
@@ -540,7 +580,7 @@ namespace DevForge
             var teleport = new GroupBox
             {
                 Text = "傳送",
-                Location = new Point(12, 606),
+                Location = new Point(12, 756),
                 Size = new Size(720, 166),
                 Font = Ui.BaseFont,
                 AccessibleName = "傳送"
@@ -692,6 +732,33 @@ namespace DevForge
             return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Result : null;
         }
 
+        private void FillSkillCombo(ComboBox combo, string noneLabel, string? selectedId)
+        {
+            combo.Items.Add(noneLabel);
+            foreach (string skillLabel in skillIdsByLabel.Keys)
+            {
+                combo.Items.Add(skillLabel);
+            }
+
+            string? label = string.IsNullOrWhiteSpace(selectedId)
+                ? null
+                : skillIdsByLabel.FirstOrDefault(pair => string.Equals(pair.Value, selectedId, StringComparison.OrdinalIgnoreCase)).Key;
+            combo.SelectedIndex = label == null ? 0 : combo.Items.IndexOf(label);
+            if (combo.SelectedIndex < 0)
+            {
+                combo.SelectedIndex = 0;
+            }
+        }
+
+        private string? SelectedSkillId(ComboBox combo)
+        {
+            if (combo.SelectedIndex <= 0 || combo.SelectedItem == null)
+            {
+                return null;
+            }
+            return skillIdsByLabel.TryGetValue(combo.SelectedItem.ToString() ?? "", out string? id) ? id : null;
+        }
+
         private void BrowseSfx()
         {
             using var dialog = new OpenFileDialog
@@ -757,6 +824,7 @@ namespace DevForge
             working.SfxVolume = (float)sfxVolumeBox.Value / 100f;
             working.UnlockBag = bagCheck.Checked;
             working.UnlockEquipment = equipCheck.Checked;
+            working.UnlockSkill = SelectedSkillId(unlockSkillCombo);
 
             working.EnemyId = EmptyToNull(enemyIdBox.Text);
             working.EncounterType = EmptyToNull(encounterTypeCombo.Text);
@@ -768,6 +836,7 @@ namespace DevForge
             working.WinGiveItem = EmptyToNull(winItemBox.Text);
             working.WinUnlockBag = winBagCheck.Checked;
             working.WinUnlockEquipment = winEquipCheck.Checked;
+            working.WinUnlockSkill = SelectedSkillId(winUnlockSkillCombo);
             working.RemoveAfterWin = removeAfterWinCheck.Checked;
             Result = working;
             DialogResult = DialogResult.OK;

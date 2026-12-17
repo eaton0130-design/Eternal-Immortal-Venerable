@@ -24,6 +24,7 @@ namespace DevForge
         public bool EquipmentUnlocked { get; set; }
         public List<string> InventoryItems { get; set; } = new List<string>();
         public string? EquippedItemId { get; set; }
+        public List<string> UnlockedSkills { get; set; } = new List<string>();
         public DateTime SavedAt { get; set; } = DateTime.Now;
     }
 
@@ -60,6 +61,7 @@ namespace DevForge
                 data.PlayedChapters ??= new List<string>();
                 data.DefeatedEncounters ??= new List<string>();
                 data.InventoryItems ??= new List<string>();
+                data.UnlockedSkills ??= new List<string>();
                 return data;
             }
             catch (Exception ex)

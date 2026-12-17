@@ -701,7 +701,7 @@
         "x": 2,
         "y": 2
       },
-      "footstep": "sounds/footstep01.ogg",
+      "footstep": "sounds/footstep03.ogg",
       "music": "music/music_1.mp3",
       "walls": [
         {
@@ -798,13 +798,6 @@
           "removeAfterWin": true
         },
         {
-          "x": 1,
-          "y": 2,
-          "hint": "床",
-          "message": "這是一張床，現在還不是休息的時間。",
-          "removeAfterWin": true
-        },
-        {
           "x": 2,
           "y": 2,
           "hint": "木屋門口",
@@ -815,6 +808,15 @@
             "announcement": "你走出木屋，回到了凌虛峰。"
           },
           "sfx": "sounds/door.ogg",
+          "sfxVolume": 1,
+          "removeAfterWin": true
+        },
+        {
+          "x": 1,
+          "y": 2,
+          "chapter": "第八段",
+          "hint": "床",
+          "message": "這是一張床，",
           "sfxVolume": 1,
           "removeAfterWin": true
         }

@@ -64,6 +64,8 @@ namespace DevForge
         private readonly SaveLabView saveLabView;
         private readonly CharacterEditorView characterView;
         private readonly BattleAudioEditorView battleAudioView;
+        private readonly EnemyEditorView enemyView;
+        private readonly SkillEditorView skillView;
 
         private ForgeView? currentView;
         private Process? gameProcess;
@@ -86,8 +88,8 @@ namespace DevForge
                 Dock = DockStyle.Fill,
                 Font = Ui.BaseFont,
                 IntegralHeight = false,
-                AccessibleName = "模組清單，共 10 項，上下鍵選擇，Enter 開啟",
-                AccessibleDescription = "Alt 加 1 到 9 或 Alt 加 0 可直接跳到對應模組"
+                AccessibleName = "模組清單，共 12 項，上下鍵選擇，Enter 開啟",
+                AccessibleDescription = "Alt 加 1 到 9 或 Alt 加 0 跳到前十項；Alt Shift 加 1 或 2 直達敵人編輯與技能編輯"
             };
 
             hostPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6) };
@@ -114,6 +116,8 @@ namespace DevForge
             saveLabView = new SaveLabView(this);
             characterView = new CharacterEditorView(this);
             battleAudioView = new BattleAudioEditorView(this);
+            enemyView = new EnemyEditorView(this);
+            skillView = new SkillEditorView(this);
 
             views.Add(homeView);
             views.Add(storyView);
@@ -125,6 +129,8 @@ namespace DevForge
             views.Add(saveLabView);
             views.Add(characterView);
             views.Add(battleAudioView);
+            views.Add(enemyView);
+            views.Add(skillView);
 
             string[] moduleNames =
             {
@@ -137,7 +143,9 @@ namespace DevForge
                 "版本控制",
                 "存檔實驗室",
                 "角色編輯",
-                "戰鬥音效"
+                "戰鬥音效",
+                "敵人編輯",
+                "技能編輯"
             };
 
             for (int i = 0; i < moduleNames.Length; i++)
@@ -175,7 +183,7 @@ namespace DevForge
             };
             leftPanel.Controls.Add(moduleList);
             leftPanel.Controls.Add(leftButtons);
-            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～9）", 32, true));
+            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～9、Alt+0、Alt+Shift+1/2）", 32, true));
 
             foreach (ForgeView view in views)
             {
@@ -241,13 +249,30 @@ namespace DevForge
             Keys key = keyData & Keys.KeyCode;
             Keys modifiers = keyData & Keys.Modifiers;
 
-            if ((modifiers & Keys.Alt) != 0 && key >= Keys.D1 && key <= Keys.D9)
+            // 新模組用 Alt+Shift+1/2 直達；一定要放在 Alt+數字之前攔截，
+            // 否則 Alt+Shift+1 會被下面的 Alt+1 吃掉，跑回首頁。
+            if ((modifiers & Keys.Alt) != 0 && (modifiers & Keys.Shift) != 0)
+            {
+                if (key == Keys.D1 || key == Keys.NumPad1)
+                {
+                    ActivateModule(10);
+                    return true;
+                }
+                if (key == Keys.D2 || key == Keys.NumPad2)
+                {
+                    ActivateModule(11);
+                    return true;
+                }
+            }
+
+            if ((modifiers & (Keys.Alt | Keys.Shift | Keys.Control)) == Keys.Alt
+                && key >= Keys.D1 && key <= Keys.D9)
             {
                 ActivateModule(key - Keys.D1);
                 return true;
             }
 
-            if ((modifiers & Keys.Alt) != 0 && key == Keys.D0)
+            if ((modifiers & (Keys.Alt | Keys.Shift | Keys.Control)) == Keys.Alt && key == Keys.D0)
             {
                 ActivateModule(9);
                 return true;
@@ -302,7 +327,7 @@ namespace DevForge
         private void SpeakHelp()
         {
             const string help =
-                "操作說明。Alt 加 1 到 9 或 Alt 加 0 切換模組。F1 聽說明。F2 重新整理目前模組。"
+                "操作說明。Alt 加 1 到 9 或 Alt 加 0 切換前十個模組；Alt Shift 加 1 是敵人編輯，Alt Shift 加 2 是技能編輯。F1 聽說明。F2 重新整理目前模組。"
                 + "F5 建置並啟動遊戲。Shift F5 停止遊戲。Ctrl B 只建置。F6 跑目前選取的測試。"
                 + "F7 發佈單一執行檔。F8 打包成 zip。F9 全專案健檢。Ctrl S 儲存目前編輯。Tab 移動焦點，Enter 執行。"
                 + "地圖編輯額外快捷鍵：Ctrl C 複製事件，Ctrl V 貼上事件，Shift V 切換一次貼一格、貼完自動右移、範圍填滿。"

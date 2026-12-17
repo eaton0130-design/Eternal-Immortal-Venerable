@@ -12,5 +12,12 @@
       "sound": "sounds/go up&down.ogg",
       "volume": 1
     }
+  ],
+  "第八段": [
+    {
+      "line": "一夜無話",
+      "sound": "sounds/Transition1.wav",
+      "volume": 1
+    }
   ]
 }

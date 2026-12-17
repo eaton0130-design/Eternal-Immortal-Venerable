@@ -375,6 +375,16 @@ namespace DevForge
                 pieces.Add("解鎖裝備");
             }
 
+            if (!string.IsNullOrWhiteSpace(ev.UnlockSkill))
+            {
+                pieces.Add("解鎖技能：" + ev.UnlockSkill);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.WinUnlockSkill))
+            {
+                pieces.Add("勝利解鎖技能：" + ev.WinUnlockSkill);
+            }
+
             if (ev.Teleport != null)
             {
                 pieces.Add("傳送到 " + ev.Teleport);
@@ -487,6 +497,14 @@ namespace DevForge
                 if (ev.UnlockEquipment)
                 {
                     builder.AppendLine("解鎖裝備：是");
+                }
+                if (!string.IsNullOrWhiteSpace(ev.UnlockSkill))
+                {
+                    builder.AppendLine("解鎖技能：" + ev.UnlockSkill);
+                }
+                if (!string.IsNullOrWhiteSpace(ev.WinUnlockSkill))
+                {
+                    builder.AppendLine("勝利解鎖技能：" + ev.WinUnlockSkill);
                 }
                 if (ev.Teleport != null)
                 {
@@ -951,6 +969,7 @@ namespace DevForge
                    && ev.PlayedTeleport == null
                    && !ev.UnlockBag
                    && !ev.UnlockEquipment
+                   && string.IsNullOrWhiteSpace(ev.UnlockSkill)
                    // A1 戰鬥遭遇也要算內容，否則「只有敵人ID」的刷怪事件會被當成空事件丟掉。
                    && string.IsNullOrWhiteSpace(ev.EnemyId)
                    && string.IsNullOrWhiteSpace(ev.EncounterMode)
@@ -963,7 +982,8 @@ namespace DevForge
                    && ev.WinTeleport == null
                    && ev.LoseTeleport == null
                    && !ev.WinUnlockBag
-                   && !ev.WinUnlockEquipment;
+                   && !ev.WinUnlockEquipment
+                   && string.IsNullOrWhiteSpace(ev.WinUnlockSkill);
         }
 
         private void EditLocation()

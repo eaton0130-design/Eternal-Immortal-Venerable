@@ -258,6 +258,62 @@
 
       ]
 
+    },
+
+    {
+
+      "id": "training_brother",
+
+      "name": "顧長淵（陪練）",
+
+      "source": "作者新增",
+
+      "title": "弱雞免費陪練",
+
+      "description": "掌門之子，前期弱小版",
+
+      "hp": 100,
+
+      "maxHp": 100,
+
+      "mana": 20,
+
+      "attack": 10,
+
+      "defense": 0,
+
+      "speed": 1,
+
+      "skills": [
+
+        {
+
+          "id": "knife_slice",
+
+          "name": "普通刀斬",
+
+          "type": "melee",
+
+          "damage": 10,
+
+          "manaCost": 0,
+
+          "cooldownMs": 1500,
+
+          "range": 1,
+
+          "telegraphMs": 3000,
+
+          "message": "顧長淵緩緩舉起手中的刀，慢慢的把刀舉過頭頂，往前狠狠的斬下",
+
+          "sfx": "sounds/knife_slice.mp3",
+
+          "sfxVolume": 1
+
+        }
+
+      ]
+
     }
 
   ]

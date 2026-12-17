@@ -366,6 +366,7 @@ namespace AccessibleGridGame
 
             StoryView.RestorePlayedChapters(data.PlayedChapters);
             PlayerInventory.Restore(data.BagUnlocked, data.EquipmentUnlocked, data.InventoryItems, data.EquippedItemId);
+            PlayerSkills.Restore(data.UnlockedSkills);
             mapView.RestoreDefeatedEncounters(data.DefeatedEncounters);
             mapView.EnterMap(data.Map, data.X, data.Y, "讀取存檔。");
             SwitchTo(mapView);
@@ -385,6 +386,7 @@ namespace AccessibleGridGame
             SaveGame.Delete();
             StoryView.ResetPlayedChapters();
             PlayerInventory.Reset();
+            PlayerSkills.Reset();
             mapView.ResetProgress();
             StartStory("第一段", false);
         }
@@ -403,7 +405,8 @@ namespace AccessibleGridGame
                 mapView.PlayerX,
                 mapView.PlayerY,
                 StoryView.PlayedChapterNames,
-                mapView.DefeatedEncounterKeys);
+                mapView.DefeatedEncounterKeys,
+                PlayerSkills.Export());
 
             gameMenuView.ShowNotice(ok
                 ? "進度已儲存。"
@@ -423,7 +426,8 @@ namespace AccessibleGridGame
                 mapView.PlayerX,
                 mapView.PlayerY,
                 StoryView.PlayedChapterNames,
-                mapView.DefeatedEncounterKeys);
+                mapView.DefeatedEncounterKeys,
+                PlayerSkills.Export());
         }
 
         private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
