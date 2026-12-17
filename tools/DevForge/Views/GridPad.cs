@@ -7,7 +7,8 @@ namespace DevForge
 {
     /// <summary>
     /// 給盲人用的地圖格子面板：用方向鍵走格子，
-    /// 其他按鍵（W/E/L/T/G/D/Delete）交給外層處理。畫面另外畫一份彩色格子給低視力者參考。
+    /// 其他按鍵（W/E/L/T/G/D/Delete、Ctrl+C/Ctrl+V/Shift+V）連同修飾鍵一起交給外層處理。
+    /// 畫面另外畫一份彩色格子給低視力者參考。
     /// </summary>
     public sealed class GridPad : Control
     {
@@ -30,7 +31,7 @@ namespace DevForge
             AccessibleRole = AccessibleRole.Pane;
             AccessibleName = "地圖格子";
             AccessibleDescription =
-                "方向鍵移動。W 切換牆壁，E 編輯事件，L 編輯地點，T 設為起點，G 跳到座標，D 事件雷達，M 背景音樂，F 腳步聲，P 地圖屬性，I 播報地圖資訊，Delete 清除格子。";
+                "方向鍵移動。W 切換牆壁，E 編輯事件，Ctrl C 複製事件，Ctrl V 貼上事件，Shift V 切換貼上模式，L 編輯地點，T 設為起點，G 跳到座標，D 事件雷達，M 背景音樂，F 腳步聲，P 地圖屬性，I 播報地圖資訊，Delete 清除格子。";
         }
 
         [Browsable(false)]
@@ -47,7 +48,8 @@ namespace DevForge
 
         public event Action? CellMoved;
 
-        public event Action<Keys>? Command;
+        /// <summary>把按鍵連同 Ctrl/Shift/Alt 修飾鍵交給外層，讓 Ctrl+C/Ctrl+V 這類快捷鍵能正確分派。</summary>
+        public event Action<KeyEventArgs>? Command;
 
         public void SetMap(int width, int height, int x, int y)
         {
@@ -101,7 +103,7 @@ namespace DevForge
                     MoveTo(CellX, CellY + 1);
                     break;
                 default:
-                    Command?.Invoke(e.KeyCode);
+                    Command?.Invoke(e);
                     break;
             }
 

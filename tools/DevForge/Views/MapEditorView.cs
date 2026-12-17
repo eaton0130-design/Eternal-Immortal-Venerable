@@ -23,6 +23,20 @@ namespace DevForge
         private bool dirty;
         private bool loading;
 
+        /// <summary>事件剪貼簿：只在本次工坊執行期間有效，跨地圖也能貼。</summary>
+        private EventDef? eventClipboard;
+
+        private readonly ComboBox pasteModeCombo;
+
+        private enum PasteMode
+        {
+            Single = 0,
+            AutoAdvance = 1,
+            Range = 2
+        }
+
+        private PasteMode CurrentPasteMode => (PasteMode)Math.Clamp(pasteModeCombo.SelectedIndex, 0, 2);
+
         public MapEditorView(ForgeForm host) : base(host, "地圖編輯")
         {
             title = Ui.Label("地圖編輯", 30, true);
@@ -46,6 +60,21 @@ namespace DevForge
                 ApplyCurrentMap();
             };
 
+            pasteModeCombo = new ComboBox
+            {
+                Width = 190,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = Ui.BaseFont,
+                Margin = new Padding(4, 6, 6, 4),
+                AccessibleName = "貼上模式",
+                AccessibleDescription =
+                    "Ctrl V 貼上事件時要一次貼一格、貼完自動右移一格，或輸入範圍一次填滿。Shift V 也可以在三種模式間切換。"
+            };
+            pasteModeCombo.Items.Add("一次貼一格");
+            pasteModeCombo.Items.Add("貼完自動右移一格");
+            pasteModeCombo.Items.Add("範圍填滿");
+            pasteModeCombo.SelectedIndex = (int)PasteMode.Single;
+
             var comboLabel = new Label
             {
                 Text = "地圖：",
@@ -65,8 +94,13 @@ namespace DevForge
                 Ui.Button("腳步聲…", "腳步聲", "快速修改這張地圖的腳步聲", (_, _) => EditMedia(false)),
                 Ui.Button("儲存 (Ctrl+S)", "儲存地圖", "把變更寫回 map.json（會自動備份）", (_, _) => OnSave()),
                 Ui.Button("事件雷達", "事件雷達", "播報每個事件的方向與步數", (_, _) => Radar()),
-                Ui.Button("跳到座標", "跳到座標", "輸入 X,Y 直接把游標移過去", (_, _) => JumpTo()));
-            row.Height = 96;
+                Ui.Button("跳到座標", "跳到座標", "輸入 X,Y 直接把游標移過去", (_, _) => JumpTo()),
+                Ui.Button("複製事件 (Ctrl+C)", "複製事件", "把游標所在的事件複製到剪貼簿，會自動清掉一次性劇情鉤子，方便大量刷怪", (_, _) => CopyEvent()),
+                Ui.Button("貼上事件 (Ctrl+V)", "貼上事件", "依目前的貼上模式把剪貼簿事件貼到地圖上，覆蓋既有事件前會先問", (_, _) => PasteEvent()),
+                new Label { Text = "貼上模式：", AutoSize = true, Font = Ui.BaseFont, Margin = new Padding(8, 10, 0, 0) },
+                pasteModeCombo,
+                Ui.Button("切換模式 (Shift+V)", "切換貼上模式", "在一次貼一格、貼完自動右移、範圍填滿之間循環切換", (_, _) => CyclePasteMode()));
+            row.Height = 128;
             row.WrapContents = true;
 
             pad = new GridPad { Dock = DockStyle.Fill };
@@ -86,7 +120,7 @@ namespace DevForge
             };
 
             var hint = Ui.Label(
-                "方向鍵移動。W 牆壁、E 事件、L 地點、T 設起點、G 跳座標、D 事件雷達、M 音樂、F 腳步聲、P 地圖屬性、I 播報地圖資訊、Delete 清除、Ctrl+S 儲存。",
+                "方向鍵移動。W 牆壁、E 事件、Ctrl+C 複製事件、Ctrl+V 貼上事件、Shift+V 切換貼上模式、L 地點、T 設起點、G 跳座標、D 事件雷達、M 音樂、F 腳步聲、P 地圖屬性、I 播報地圖資訊、Delete 清除、Ctrl+S 儲存。",
                 40);
 
             Controls.Add(pad);
@@ -110,7 +144,8 @@ namespace DevForge
             }
             else
             {
-                Host.SetStatus($"地圖編輯：{maps.Maps.Count} 張地圖。" + (dirty ? "有未儲存的變更。" : ""));
+                string clip = eventClipboard == null ? "剪貼簿空白。" : "剪貼簿有事件。";
+                Host.SetStatus($"地圖編輯：{maps.Maps.Count} 張地圖。{clip}目前貼上模式：{PasteModeText(CurrentPasteMode)}。Ctrl+C 複製事件，Ctrl+V 貼上，Shift+V 切模式。" + (dirty ? "有未儲存的變更。" : ""));
             }
         }
 
@@ -289,6 +324,36 @@ namespace DevForge
                 pieces.Add("對話：" + ev.Message);
             }
 
+            // 戰鬥遭遇也要念得出來，否則複製怪物事件時 NVDA 只會說「有事件」。
+            if (!string.IsNullOrWhiteSpace(ev.EnemyId))
+            {
+                string type = EncounterTypeText(ev.EncounterType);
+                string mode = EncounterModeText(ev.EncounterMode);
+                pieces.Add($"敵人：{ev.EnemyId}"
+                    + (string.IsNullOrEmpty(type) ? "" : $"，{type}")
+                    + (string.IsNullOrEmpty(mode) ? "" : $"，{mode}"));
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.EncounterIntro))
+            {
+                pieces.Add("開戰提示：" + ev.EncounterIntro);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.WinMessage))
+            {
+                pieces.Add("勝利訊息：" + ev.WinMessage);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.WinChapter))
+            {
+                pieces.Add("勝利後章節：" + ev.WinChapter);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.LoseMessage))
+            {
+                pieces.Add("失敗訊息：" + ev.LoseMessage);
+            }
+
             if (!string.IsNullOrWhiteSpace(ev.GiveItem))
             {
                 pieces.Add("獲得道具：" + ev.GiveItem);
@@ -371,6 +436,37 @@ namespace DevForge
                 {
                     builder.AppendLine("對話：" + ev.Message);
                 }
+                if (!string.IsNullOrWhiteSpace(ev.EnemyId))
+                {
+                    builder.AppendLine("敵人：" + ev.EnemyId);
+                    string type = EncounterTypeText(ev.EncounterType);
+                    if (!string.IsNullOrEmpty(type))
+                    {
+                        builder.AppendLine("遭遇類型：" + type);
+                    }
+                    string mode = EncounterModeText(ev.EncounterMode);
+                    if (!string.IsNullOrEmpty(mode))
+                    {
+                        builder.AppendLine("觸發模式：" + mode);
+                    }
+                    if (!string.IsNullOrWhiteSpace(ev.EncounterIntro))
+                    {
+                        builder.AppendLine("開戰提示：" + ev.EncounterIntro);
+                    }
+                    if (!string.IsNullOrWhiteSpace(ev.WinMessage))
+                    {
+                        builder.AppendLine("勝利訊息：" + ev.WinMessage);
+                    }
+                    if (!string.IsNullOrWhiteSpace(ev.WinChapter))
+                    {
+                        builder.AppendLine("勝利後章節：" + ev.WinChapter);
+                    }
+                    if (!string.IsNullOrWhiteSpace(ev.LoseMessage))
+                    {
+                        builder.AppendLine("失敗訊息：" + ev.LoseMessage);
+                    }
+                    builder.AppendLine("勝利後移除遭遇：" + (ev.RemoveAfterWin ? "是" : "否"));
+                }
                 if (!string.IsNullOrWhiteSpace(ev.PlayedMessage))
                 {
                     builder.AppendLine("播畢訊息：" + ev.PlayedMessage);
@@ -405,9 +501,29 @@ namespace DevForge
             infoBox.Text = builder.ToString();
         }
 
-        private void OnPadCommand(Keys key)
+        private void OnPadCommand(KeyEventArgs e)
         {
-            switch (key)
+            // Ctrl+C / Ctrl+V 要先攔下來，否則會掉進下面的單鍵分派，被當成單純的 C / V 鍵。
+            if ((e.Modifiers & Keys.Control) != 0)
+            {
+                switch (e.KeyCode)
+                {
+                    case Keys.C:
+                        CopyEvent();
+                        return;
+                    case Keys.V:
+                        PasteEvent();
+                        return;
+                }
+            }
+
+            if ((e.Modifiers & Keys.Shift) != 0 && e.KeyCode == Keys.V)
+            {
+                CyclePasteMode();
+                return;
+            }
+
+            switch (e.KeyCode)
             {
                 case Keys.W:
                     ToggleWall();
@@ -446,6 +562,317 @@ namespace DevForge
                     EditAtCell();
                     break;
             }
+        }
+
+        private static string PasteModeText(PasteMode mode)
+        {
+            return mode switch
+            {
+                PasteMode.AutoAdvance => "貼完自動右移一格",
+                PasteMode.Range => "範圍填滿",
+                _ => "一次貼一格"
+            };
+        }
+
+        /// <summary>NVDA 直接念 story / auto 太硬了，翻成中文才像人話。</summary>
+        private static string EncounterTypeText(string? type)
+        {
+            return (type ?? "").Trim().ToLowerInvariant() switch
+            {
+                "normal" => "普通怪",
+                "boss" => "首領",
+                "story" => "劇情遭遇",
+                _ => string.IsNullOrWhiteSpace(type) ? "" : type!
+            };
+        }
+
+        private static string EncounterModeText(string? mode)
+        {
+            return (mode ?? "").Trim().ToLowerInvariant() switch
+            {
+                "auto" => "踩到自動開戰",
+                "optional" => "按 Enter 開戰",
+                "manual" => "手動開戰",
+                _ => string.IsNullOrWhiteSpace(mode) ? "" : mode!
+            };
+        }
+
+        private void CyclePasteMode()
+        {
+            int next = ((int)CurrentPasteMode + 1) % 3;
+            pasteModeCombo.SelectedIndex = next;
+            Host.Announce("貼上模式：" + PasteModeText(CurrentPasteMode) + "。");
+            pad.Focus();
+        }
+
+        /// <summary>
+        /// 複製目前事件。一次性劇情鉤子（章節、各種傳送）會清掉，
+        /// 這樣刷一整排怪的時候不會每打一場就被傳走或重播同一段劇情。
+        /// </summary>
+        private void CopyEvent()
+        {
+            MapDef? map = CurrentMap;
+            if (map == null)
+            {
+                Host.Announce("沒有地圖可以複製事件。");
+                return;
+            }
+
+            EventDef? source = map.EventAt(pad.CellX, pad.CellY);
+            if (source == null)
+            {
+                Host.Announce($"({pad.CellX},{pad.CellY}) 沒有事件可以複製。");
+                return;
+            }
+
+            EventDef copy = source.Clone();
+            bool cleared = ClearOneTimeHooks(copy);
+            eventClipboard = copy;
+
+            string text = $"已複製事件，來源 ({copy.X},{copy.Y})：{DescribeEvent(copy)}"
+                + (cleared ? "已清除一次性劇情鉤子（勝利後章節與三種傳送）。" : "")
+                + $"目前貼上模式：{PasteModeText(CurrentPasteMode)}。";
+            Host.Announce(text);
+            pad.Focus();
+        }
+
+        private static bool ClearOneTimeHooks(EventDef ev)
+        {
+            bool cleared = false;
+            if (!string.IsNullOrWhiteSpace(ev.WinChapter))
+            {
+                ev.WinChapter = null;
+                cleared = true;
+            }
+            if (ev.WinTeleport != null)
+            {
+                ev.WinTeleport = null;
+                cleared = true;
+            }
+            if (ev.PlayedTeleport != null)
+            {
+                ev.PlayedTeleport = null;
+                cleared = true;
+            }
+            if (ev.Teleport != null)
+            {
+                ev.Teleport = null;
+                cleared = true;
+            }
+            return cleared;
+        }
+
+        private void PasteEvent()
+        {
+            if (eventClipboard == null)
+            {
+                Host.Announce("剪貼簿沒有事件。先按 Ctrl+C 複製一個。");
+                return;
+            }
+
+            MapDef? map = CurrentMap;
+            if (map == null)
+            {
+                Host.Announce("沒有地圖可以貼上事件。");
+                return;
+            }
+
+            switch (CurrentPasteMode)
+            {
+                case PasteMode.AutoAdvance:
+                    PasteAutoAdvance(map);
+                    break;
+                case PasteMode.Range:
+                    PasteRange(map);
+                    break;
+                default:
+                    PasteSingle(map);
+                    break;
+            }
+        }
+
+        /// <summary>把剪貼簿事件貼到單一格；overwritten 代表原本那格有事件被蓋掉。</summary>
+        private bool TryPlaceEvent(MapDef map, int x, int y, out bool overwritten)
+        {
+            overwritten = false;
+            EventDef? clipboard = eventClipboard;
+            if (clipboard == null)
+            {
+                Host.Announce("剪貼簿沒有事件。先按 Ctrl+C 複製一個。");
+                return false;
+            }
+
+            if (map.IsWall(x, y))
+            {
+                Host.Announce($"({x},{y}) 是牆壁，不能貼事件。");
+                return false;
+            }
+
+            EventDef? existing = map.EventAt(x, y);
+            if (existing != null
+                && !Ui.Confirm(this, "覆蓋事件", $"({x},{y}) 已經有事件：\n\n{DescribeEvent(existing)}\n\n要覆蓋嗎？"))
+            {
+                return false;
+            }
+
+            overwritten = existing != null;
+            EventDef copy = clipboard.Clone();
+            copy.X = x;
+            copy.Y = y;
+            map.Events.RemoveAll(ev => ev.X == x && ev.Y == y);
+            map.Events.Add(copy);
+            return true;
+        }
+
+        private void PasteSingle(MapDef map)
+        {
+            int x = pad.CellX;
+            int y = pad.CellY;
+            if (!TryPlaceEvent(map, x, y, out bool overwritten))
+            {
+                return;
+            }
+
+            MarkDirty();
+            pad.Invalidate();
+            UpdateCellInfo();
+            Host.Announce($"已貼上到 ({x},{y})" + (overwritten ? "，覆蓋原有事件" : "") + "。記得按 Ctrl+S 儲存。");
+            pad.Focus();
+        }
+
+        private void PasteAutoAdvance(MapDef map)
+        {
+            int x = pad.CellX;
+            int y = pad.CellY;
+            if (!TryPlaceEvent(map, x, y, out bool overwritten))
+            {
+                return;
+            }
+
+            MarkDirty();
+            pad.Invalidate();
+
+            int nextX = x + 1;
+            if (nextX >= map.Width)
+            {
+                UpdateCellInfo();
+                Host.Announce($"已貼上到 ({x},{y})，已經是最右一格，沒有地方可以自動右移。記得按 Ctrl+S 儲存。");
+                pad.Focus();
+                return;
+            }
+
+            pad.MoveTo(nextX, y);
+            Host.Announce($"已貼上到 ({x},{y})" + (overwritten ? "，覆蓋原有事件" : "")
+                + $"，游標自動移到 ({nextX},{y})。再按 Ctrl+V 可繼續貼下一格。記得按 Ctrl+S 儲存。");
+            pad.Focus();
+        }
+
+        private void PasteRange(MapDef map)
+        {
+            EventDef? clipboard = eventClipboard;
+            if (clipboard == null)
+            {
+                Host.Announce("剪貼簿沒有事件。先按 Ctrl+C 複製一個。");
+                return;
+            }
+
+            string? input = TextPromptDialog.Ask(
+                this,
+                "範圍貼上",
+                "輸入矩形範圍，例如 3,5 - 8,5",
+                $"{pad.CellX},{pad.CellY} - {pad.CellX},{pad.CellY}");
+
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return;
+            }
+
+            string[] ends = input.Split('-', StringSplitOptions.RemoveEmptyEntries);
+            if (ends.Length != 2
+                || !TryParseCell(ends[0], out int ax, out int ay)
+                || !TryParseCell(ends[1], out int bx, out int by))
+            {
+                Host.Announce("格式不對，請輸入兩個座標，例如 3,5 - 8,5。");
+                return;
+            }
+
+            int x1 = Math.Clamp(Math.Min(ax, bx), 0, map.Width - 1);
+            int x2 = Math.Clamp(Math.Max(ax, bx), 0, map.Width - 1);
+            int y1 = Math.Clamp(Math.Min(ay, by), 0, map.Height - 1);
+            int y2 = Math.Clamp(Math.Max(ay, by), 0, map.Height - 1);
+
+            int targetCount = 0;
+            int wallCount = 0;
+            int overwriteCount = 0;
+            for (int y = y1; y <= y2; y++)
+            {
+                for (int x = x1; x <= x2; x++)
+                {
+                    if (map.IsWall(x, y))
+                    {
+                        wallCount++;
+                        continue;
+                    }
+
+                    targetCount++;
+                    if (map.EventAt(x, y) != null)
+                    {
+                        overwriteCount++;
+                    }
+                }
+            }
+
+            if (targetCount == 0)
+            {
+                Host.Announce("範圍內全是牆壁，沒有地方可以貼。");
+                return;
+            }
+
+            string warning = overwriteCount > 0 ? $"其中 {overwriteCount} 格已有事件會被覆蓋。" : "";
+            if (!Ui.Confirm(
+                    this,
+                    "範圍貼上",
+                    $"將在 ({x1},{y1}) 到 ({x2},{y2}) 的 {targetCount} 格貼上事件，跳過 {wallCount} 格牆壁。{warning}\n\n要繼續嗎？"))
+            {
+                return;
+            }
+
+            int placed = 0;
+            for (int y = y1; y <= y2; y++)
+            {
+                for (int x = x1; x <= x2; x++)
+                {
+                    if (map.IsWall(x, y))
+                    {
+                        continue;
+                    }
+
+                    EventDef copy = clipboard.Clone();
+                    copy.X = x;
+                    copy.Y = y;
+                    map.Events.RemoveAll(ev => ev.X == x && ev.Y == y);
+                    map.Events.Add(copy);
+                    placed++;
+                }
+            }
+
+            MarkDirty();
+            pad.Invalidate();
+            pad.MoveTo(x1, y1);
+            Host.Announce($"已在 ({x1},{y1}) 到 ({x2},{y2}) 貼上 {placed} 格事件，跳過 {wallCount} 格牆壁。記得按 Ctrl+S 儲存。");
+            pad.Focus();
+        }
+
+        private static bool TryParseCell(string text, out int x, out int y)
+        {
+            string[] parts = text.Split(new[] { ',', ' ', '，', '　' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && int.TryParse(parts[0], out x) && int.TryParse(parts[1], out y))
+            {
+                return true;
+            }
+            x = 0;
+            y = 0;
+            return false;
         }
 
         private void ToggleWall()
@@ -514,13 +941,29 @@ namespace DevForge
 
         private static bool IsEmptyEvent(EventDef ev)
         {
+            // 故意不檢查 RemoveAfterWin：它預設就是 true，加進來會讓所有事件都被當成「非空」。
             return string.IsNullOrWhiteSpace(ev.Chapter)
                    && string.IsNullOrWhiteSpace(ev.Message)
                    && string.IsNullOrWhiteSpace(ev.GiveItem)
+                   && string.IsNullOrWhiteSpace(ev.Sfx)
+                   && ev.SfxVolume == null
                    && ev.Teleport == null
                    && ev.PlayedTeleport == null
                    && !ev.UnlockBag
-                   && !ev.UnlockEquipment;
+                   && !ev.UnlockEquipment
+                   // A1 戰鬥遭遇也要算內容，否則「只有敵人ID」的刷怪事件會被當成空事件丟掉。
+                   && string.IsNullOrWhiteSpace(ev.EnemyId)
+                   && string.IsNullOrWhiteSpace(ev.EncounterMode)
+                   && string.IsNullOrWhiteSpace(ev.EncounterType)
+                   && string.IsNullOrWhiteSpace(ev.EncounterIntro)
+                   && string.IsNullOrWhiteSpace(ev.WinMessage)
+                   && string.IsNullOrWhiteSpace(ev.LoseMessage)
+                   && string.IsNullOrWhiteSpace(ev.WinChapter)
+                   && string.IsNullOrWhiteSpace(ev.WinGiveItem)
+                   && ev.WinTeleport == null
+                   && ev.LoseTeleport == null
+                   && !ev.WinUnlockBag
+                   && !ev.WinUnlockEquipment;
         }
 
         private void EditLocation()

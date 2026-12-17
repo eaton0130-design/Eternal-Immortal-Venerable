@@ -509,19 +509,37 @@ namespace DevForge
                         results.Add(Warning(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 同時設定了章節與對話訊息，遊戲只會播劇情。", project.MapPath));
                     }
 
+                    // 與 MapEditorView.IsEmptyEvent 同步： battles 遭遇、音效也算「有做事」。
+                    // 故意不檢查 RemoveAfterWin：它預設是 true，加進來會讓所有事件都被當成非空。
                     if (string.IsNullOrWhiteSpace(ev.Chapter)
                         && string.IsNullOrWhiteSpace(ev.Message)
                         && ev.Teleport == null
                         && ev.PlayedTeleport == null
                         && string.IsNullOrWhiteSpace(ev.GiveItem)
                         && !ev.UnlockBag
-                        && !ev.UnlockEquipment)
+                        && !ev.UnlockEquipment
+                        && string.IsNullOrWhiteSpace(ev.Sfx)
+                        && ev.SfxVolume == null
+                        && string.IsNullOrWhiteSpace(ev.EnemyId)
+                        && string.IsNullOrWhiteSpace(ev.EncounterMode)
+                        && string.IsNullOrWhiteSpace(ev.EncounterType)
+                        && string.IsNullOrWhiteSpace(ev.EncounterIntro)
+                        && string.IsNullOrWhiteSpace(ev.WinMessage)
+                        && string.IsNullOrWhiteSpace(ev.LoseMessage)
+                        && string.IsNullOrWhiteSpace(ev.WinChapter)
+                        && string.IsNullOrWhiteSpace(ev.WinGiveItem)
+                        && ev.WinTeleport == null
+                        && ev.LoseTeleport == null
+                        && !ev.WinUnlockBag
+                        && !ev.WinUnlockEquipment)
                     {
                         results.Add(Warning(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 的事件沒有做任何事。", project.MapPath));
                     }
 
                     ValidateTeleport(project, maps, map, ev.Teleport, $"({ev.X},{ev.Y}) 的 teleport", results);
                     ValidateTeleport(project, maps, map, ev.PlayedTeleport, $"({ev.X},{ev.Y}) 的 playedTeleport", results);
+                    ValidateTeleport(project, maps, map, ev.WinTeleport, $"({ev.X},{ev.Y}) 的 winTeleport", results);
+                    ValidateTeleport(project, maps, map, ev.LoseTeleport, $"({ev.X},{ev.Y}) 的 loseTeleport", results);
                 }
             }
         }
