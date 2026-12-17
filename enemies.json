@@ -1,0 +1,265 @@
+{
+
+  "enemies": [
+
+    {
+
+      "id": "fire_match_skeleton",
+
+      "name": "火柴骷髏",
+
+      "source": "小說原著",
+
+      "title": "低階妖魔",
+
+      "description": "第一章出現於地底裂縫的骷髏妖魔，骨爪帶著陰火。",
+
+      "hp": 80,
+
+      "maxHp": 80,
+
+      "mana": 0,
+
+      "attack": 12,
+
+      "defense": 4,
+
+      "speed": 1,
+
+      "skills": [
+
+        {
+
+          "id": "bone_claw",
+
+          "name": "骨爪撲擊",
+
+          "type": "melee",
+
+          "damage": 12,
+
+          "manaCost": 0,
+
+          "cooldownMs": 1600,
+
+          "range": 1,
+
+          "telegraphMs": 0,
+
+          "message": "火柴骷髏撲上來狠狠一爪！",
+
+          "sfx": "sounds/claw attack.mp3"
+
+        },
+
+        {
+
+          "id": "ghost_fire",
+
+          "name": "鬼火",
+
+          "type": "ranged",
+
+          "damage": 16,
+
+          "manaCost": 0,
+
+          "cooldownMs": 3200,
+
+          "range": 3,
+
+          "telegraphMs": 0,
+
+          "message": "火柴骷髏眼窩燃起鬼火，猛地撲來！",
+
+          "sfx": ""
+
+        }
+
+      ]
+
+    },
+
+    {
+
+      "id": "three_eye_ice_worm",
+
+      "name": "三眼冰毛蟲",
+
+      "source": "小說原著",
+
+      "title": "低階妖獸",
+
+      "description": "寒冰地帶的妖獸，動作不算快，但撕咬兇狠。",
+
+      "hp": 120,
+
+      "maxHp": 120,
+
+      "mana": 20,
+
+      "attack": 16,
+
+      "defense": 6,
+
+      "speed": 1,
+
+      "skills": [
+
+        {
+
+          "id": "ice_bite",
+
+          "name": "冰毛撕咬",
+
+          "type": "melee",
+
+          "damage": 16,
+
+          "manaCost": 0,
+
+          "cooldownMs": 1700,
+
+          "range": 1,
+
+          "telegraphMs": 0,
+
+          "message": "三眼冰毛蟲張口撕咬！",
+
+          "sfx": ""
+
+        },
+
+        {
+
+          "id": "frost_spit",
+
+          "name": "寒霜噴吐",
+
+          "type": "ranged",
+
+          "damage": 20,
+
+          "manaCost": 5,
+
+          "cooldownMs": 3600,
+
+          "range": 3,
+
+          "telegraphMs": 0,
+
+          "message": "三眼冰毛蟲噴出寒霜！",
+
+          "sfx": ""
+
+        }
+
+      ]
+
+    },
+
+    {
+
+      "id": "snow_wolf",
+
+      "name": "雪狼",
+
+      "source": "小說原著",
+
+      "title": "低階妖獸",
+
+      "description": "出沒於寒冰山一帶的妖獸，速度快，會連續撲擊。",
+
+      "hp": 180,
+
+      "maxHp": 180,
+
+      "mana": 30,
+
+      "attack": 24,
+
+      "defense": 8,
+
+      "speed": 2,
+
+      "skills": [
+
+        {
+
+          "id": "wolf_pounce",
+
+          "name": "雪爪撲擊",
+
+          "type": "melee",
+
+          "damage": 22,
+
+          "manaCost": 0,
+
+          "cooldownMs": 1500,
+
+          "range": 1,
+
+          "telegraphMs": 0,
+
+          "message": "雪狼猛撲過來！",
+
+          "sfx": ""
+
+        },
+
+        {
+
+          "id": "wolf_bite",
+
+          "name": "凶狼撕咬",
+
+          "type": "melee",
+
+          "damage": 28,
+
+          "manaCost": 0,
+
+          "cooldownMs": 2600,
+
+          "range": 1,
+
+          "telegraphMs": 0,
+
+          "message": "雪狼張開血盆大口撕咬！",
+
+          "sfx": ""
+
+        },
+
+        {
+
+          "id": "ice_dash",
+
+          "name": "冰原衝鋒",
+
+          "type": "dash",
+
+          "damage": 24,
+
+          "manaCost": 5,
+
+          "cooldownMs": 4200,
+
+          "range": 3,
+
+          "telegraphMs": 0,
+
+          "message": "雪狼低吼一聲，化作白影衝鋒！",
+
+          "sfx": ""
+
+        }
+
+      ]
+
+    }
+
+  ]
+
+}

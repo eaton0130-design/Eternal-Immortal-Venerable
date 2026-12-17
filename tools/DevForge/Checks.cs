@@ -75,6 +75,7 @@ namespace DevForge
             }
 
             CheckCharacter(project, results);
+            CheckBattleCatalogs(project, results);
             CheckGit(project, results);
             CheckBuild(project, results);
 
@@ -799,6 +800,104 @@ namespace DevForge
                 Text = text,
                 FilePath = path ?? project.RootDirectory
             };
+        }
+
+        private static void CheckBattleCatalogs(ForgeProject project, List<CheckResult> results)
+        {
+            if (!File.Exists(project.SkillsPath))
+            {
+                results.Add(Error(project, "找不到 skills.json，玩家戰鬥技能將無法載入。", project.SkillsPath));
+            }
+            else
+            {
+                try
+                {
+                    JsonNode? rootNode = JsonNode.Parse(File.ReadAllText(project.SkillsPath));
+                    if (rootNode is not JsonObject root)
+                    {
+                        results.Add(Error(project, "skills.json 最外層必須是 JSON 物件。", project.SkillsPath));
+                    }
+                    else
+                    {
+                        var skillIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        int skillCount = 0;
+                        if (root["skills"] is JsonArray skills)
+                        {
+                            foreach (JsonNode? node in skills)
+                            {
+                                if (node is not JsonObject skill)
+                                {
+                                    continue;
+                                }
+
+                                string id = skill["id"]?.GetValue<string>()?.Trim() ?? "";
+                                string name = skill["name"]?.GetValue<string>()?.Trim() ?? "";
+                                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
+                                {
+                                    results.Add(Error(project, "skills.json 有技能缺少 id 或 name。", project.SkillsPath));
+                                    continue;
+                                }
+
+                                if (!skillIds.Add(id))
+                                {
+                                    results.Add(Error(project, $"skills.json 出現重複技能 ID：{id}。", project.SkillsPath));
+                                }
+                                skillCount++;
+                            }
+                        }
+                        else
+                        {
+                            results.Add(Error(project, "skills.json 缺少 skills 陣列。", project.SkillsPath));
+                        }
+
+                        if (root["skillSlots"] is JsonArray slots)
+                        {
+                            foreach (JsonNode? node in slots)
+                            {
+                                if (node is not JsonObject slot)
+                                {
+                                    continue;
+                                }
+
+                                string key = slot["key"]?.GetValue<string>()?.Trim() ?? "";
+                                string skillId = slot["skillId"]?.GetValue<string>()?.Trim() ?? "";
+                                if (!string.IsNullOrWhiteSpace(skillId) && !skillIds.Contains(skillId))
+                                {
+                                    results.Add(Error(project, $"技能槽位 {key} 指向不存在的技能 ID：{skillId}。", project.SkillsPath));
+                                }
+                            }
+                        }
+
+                        results.Add(Info(project, $"skills.json 正常：{skillCount} 個玩家技能。", project.SkillsPath));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    results.Add(Error(project, "讀取 skills.json 失敗：" + ex.Message, project.SkillsPath));
+                }
+            }
+
+            if (!File.Exists(project.EnemiesPath))
+            {
+                results.Add(Error(project, "找不到 enemies.json，敵人戰鬥資料將無法載入。", project.EnemiesPath));
+                return;
+            }
+
+            try
+            {
+                JsonNode? rootNode = JsonNode.Parse(File.ReadAllText(project.EnemiesPath));
+                if (rootNode is not JsonObject root || root["enemies"] is not JsonArray enemies)
+                {
+                    results.Add(Error(project, "enemies.json 格式錯誤，必須有最外層物件與 enemies 陣列。", project.EnemiesPath));
+                    return;
+                }
+
+                results.Add(Info(project, $"enemies.json 正常：{enemies.Count} 個敵人。", project.EnemiesPath));
+            }
+            catch (Exception ex)
+            {
+                results.Add(Error(project, "讀取 enemies.json 失敗：" + ex.Message, project.EnemiesPath));
+            }
         }
     }
 }

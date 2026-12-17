@@ -349,6 +349,21 @@ namespace DevForge
                 missing.Add("character.json");
             }
 
+            if (!File.Exists(Path.Combine(publishDirectory, "enemies.json")))
+            {
+                missing.Add("enemies.json");
+            }
+
+            if (!File.Exists(Path.Combine(publishDirectory, "skills.json")))
+            {
+                missing.Add("skills.json");
+            }
+
+            if (!File.Exists(Path.Combine(publishDirectory, "items.json")))
+            {
+                missing.Add("items.json");
+            }
+
             if (!Directory.Exists(Path.Combine(publishDirectory, "sounds")))
             {
                 missing.Add("sounds 資料夾");

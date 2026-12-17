@@ -45,6 +45,8 @@ namespace DevForge
         public string StoryMusicPath => Path.Combine(RootDirectory, "story_music.json");
         public string StorySfxPath => Path.Combine(RootDirectory, "story_sfx.json");
         public string MapPath => Path.Combine(RootDirectory, "map.json");
+        public string EnemiesPath => Path.Combine(RootDirectory, "enemies.json");
+        public string SkillsPath => Path.Combine(RootDirectory, "skills.json");
         public string GameProjectPath => Path.Combine(RootDirectory, "萬古仙尊.csproj");
         public string CharacterPath => Path.Combine(RootDirectory, "character.json");
         public string VoiceDirectory => Path.Combine(RootDirectory, "sounds", "voice");
@@ -333,6 +335,81 @@ namespace DevForge
             {
                 error = ex.Message;
                 return false;
+            }
+        }
+
+        // ---------- 戰鬥音效 ----------
+
+        public bool LoadBattleAudioCatalogs(out JsonObject? enemies, out JsonObject? skills, out string? error)
+        {
+            enemies = null;
+            skills = null;
+            error = null;
+
+            try
+            {
+                if (!File.Exists(EnemiesPath) || !File.Exists(SkillsPath))
+                {
+                    error = "找不到 enemies.json 或 skills.json。";
+                    return false;
+                }
+
+                enemies = JsonNode.Parse(File.ReadAllText(EnemiesPath)) as JsonObject;
+                skills = JsonNode.Parse(File.ReadAllText(SkillsPath)) as JsonObject;
+                if (enemies == null || skills == null)
+                {
+                    error = "敵人與技能資料最外層都必須是 JSON 物件。";
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取戰鬥資料失敗：" + ex.Message;
+                return false;
+            }
+        }
+
+        public bool SaveBattleAudioCatalogs(JsonObject enemies, JsonObject skills, out string? error)
+        {
+            error = null;
+            string enemiesTemp = EnemiesPath + ".tmp";
+            string skillsTemp = SkillsPath + ".tmp";
+
+            try
+            {
+                Backup(EnemiesPath);
+                Backup(SkillsPath);
+                string enemiesJson = enemies.ToJsonString(MapOptions).Replace("\n", "\r\n") + "\r\n";
+                string skillsJson = skills.ToJsonString(MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(enemiesTemp, enemiesJson, new UTF8Encoding(false));
+                File.WriteAllText(skillsTemp, skillsJson, new UTF8Encoding(false));
+                File.Move(enemiesTemp, EnemiesPath, true);
+                File.Move(skillsTemp, SkillsPath, true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                TryDelete(enemiesTemp);
+                TryDelete(skillsTemp);
+                return false;
+            }
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+                // 暫存檔清理失敗不覆蓋原始錯誤。
             }
         }
 

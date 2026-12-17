@@ -215,6 +215,19 @@ namespace DevForge
         private readonly CheckBox equipCheck;
         private readonly Label teleportLabel;
         private readonly Label playedTeleportLabel;
+        private readonly TextBox enemyIdBox;
+        private readonly ComboBox encounterTypeCombo;
+        private readonly ComboBox encounterModeCombo;
+        private readonly TextBox encounterIntroBox;
+        private readonly TextBox winMessageBox;
+        private readonly TextBox loseMessageBox;
+        private readonly ComboBox winChapterCombo;
+        private readonly TextBox winItemBox;
+        private readonly CheckBox winBagCheck;
+        private readonly CheckBox winEquipCheck;
+        private readonly CheckBox removeAfterWinCheck;
+        private readonly Label winTeleportLabel;
+        private readonly Label loseTeleportLabel;
         private readonly IReadOnlyList<string> mapNames;
         private readonly EventDef working;
         private readonly ForgeProject project;
@@ -237,7 +250,7 @@ namespace DevForge
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(566, 686);
+            ClientSize = new Size(760, 920);
 
             // 基本
             var basic = new GroupBox
@@ -354,11 +367,181 @@ namespace DevForge
             reward.Controls.Add(equipCheck);
 
             // 傳送
+            var encounter = new GroupBox
+            {
+                Text = "地圖戰鬥（A1）",
+                Location = new Point(12, 352),
+                Size = new Size(720, 244),
+                Font = Ui.BaseFont,
+                AccessibleName = "地圖戰鬥設定"
+            };
+
+            encounter.Controls.Add(Fields.Text("敵人ID（enemies.json）", 16, 22, 210));
+            enemyIdBox = Fields.Input("敵人ID", 16, 46, 210);
+            enemyIdBox.Text = working.EnemyId ?? "";
+            encounter.Controls.Add(enemyIdBox);
+
+            encounter.Controls.Add(Fields.Text("遭遇類型", 240, 22, 120));
+            encounterTypeCombo = Fields.Combo("遭遇類型", 240, 46, 120);
+            encounterTypeCombo.Items.AddRange(new object[] { "", "normal", "boss", "story" });
+            encounterTypeCombo.Text = working.EncounterType ?? "";
+            encounter.Controls.Add(encounterTypeCombo);
+
+            encounter.Controls.Add(Fields.Text("觸發模式", 374, 22, 120));
+            encounterModeCombo = Fields.Combo("觸發模式", 374, 46, 120);
+            encounterModeCombo.Items.AddRange(new object[] { "", "auto", "optional" });
+            encounterModeCombo.Text = working.EncounterMode ?? "";
+            encounter.Controls.Add(encounterModeCombo);
+
+            removeAfterWinCheck = new CheckBox
+            {
+                Text = "勝利後移除遭遇",
+                Location = new Point(510, 48),
+                AutoSize = true,
+                Checked = working.RemoveAfterWin,
+                Font = Ui.BaseFont,
+                AccessibleName = "勝利後移除遭遇"
+            };
+            encounter.Controls.Add(removeAfterWinCheck);
+
+            encounter.Controls.Add(Fields.Text("開戰提示", 16, 80, 220));
+            encounterIntroBox = Fields.Input("開戰提示", 16, 104, 320);
+            encounterIntroBox.Text = working.EncounterIntro ?? "";
+            encounter.Controls.Add(encounterIntroBox);
+
+            encounter.Controls.Add(Fields.Text("勝利訊息", 350, 80, 170));
+            winMessageBox = Fields.Input("勝利訊息", 350, 104, 170);
+            winMessageBox.Text = working.WinMessage ?? "";
+            encounter.Controls.Add(winMessageBox);
+
+            encounter.Controls.Add(Fields.Text("失敗訊息", 534, 80, 170));
+            loseMessageBox = Fields.Input("失敗訊息", 534, 104, 170);
+            loseMessageBox.Text = working.LoseMessage ?? "";
+            encounter.Controls.Add(loseMessageBox);
+
+            encounter.Controls.Add(Fields.Text("勝利後章節（可空白）", 16, 138, 220));
+            winChapterCombo = Fields.Combo("勝利後章節", 16, 162, 220);
+            winChapterCombo.Items.Add("(不使用)");
+            foreach (string chapter in chapters)
+            {
+                winChapterCombo.Items.Add(chapter);
+            }
+            int winChapterIndex = string.IsNullOrWhiteSpace(working.WinChapter) ? 0 : winChapterCombo.Items.IndexOf(working.WinChapter);
+            winChapterCombo.SelectedIndex = winChapterIndex >= 0 ? winChapterIndex : 0;
+            encounter.Controls.Add(winChapterCombo);
+
+            encounter.Controls.Add(Fields.Text("勝利獎勵物品ID", 250, 138, 170));
+            winItemBox = Fields.Input("勝利獎勵物品ID", 250, 162, 170);
+            winItemBox.Text = working.WinGiveItem ?? "";
+            encounter.Controls.Add(winItemBox);
+
+            winBagCheck = new CheckBox
+            {
+                Text = "勝利解鎖背包",
+                Location = new Point(434, 164),
+                AutoSize = true,
+                Checked = working.WinUnlockBag,
+                Font = Ui.BaseFont,
+                AccessibleName = "勝利解鎖背包"
+            };
+            encounter.Controls.Add(winBagCheck);
+
+            winEquipCheck = new CheckBox
+            {
+                Text = "勝利解鎖裝備",
+                Location = new Point(560, 164),
+                AutoSize = true,
+                Checked = working.WinUnlockEquipment,
+                Font = Ui.BaseFont,
+                AccessibleName = "勝利解鎖裝備"
+            };
+            encounter.Controls.Add(winEquipCheck);
+
+            winTeleportLabel = new Label
+            {
+                Location = new Point(16, 196),
+                Size = new Size(520, 22),
+                Font = Ui.BaseFont,
+                Text = "",
+                AccessibleName = "勝利後傳送"
+            };
+            encounter.Controls.Add(winTeleportLabel);
+
+            var setWinTeleport = new Button
+            {
+                Text = "設定勝利傳送...",
+                Location = new Point(16, 218),
+                Size = new Size(130, 28),
+                Font = Ui.BaseFont,
+                AccessibleName = "設定勝利傳送"
+            };
+            setWinTeleport.Click += (_, _) =>
+            {
+                TeleportDef? edited = TeleportEditDialog.Edit(this, working.WinTeleport, mapNames, "設定勝利後傳送");
+                if (edited != null)
+                {
+                    working.WinTeleport = edited;
+                    UpdateTeleportLabels();
+                }
+            };
+            encounter.Controls.Add(setWinTeleport);
+
+            var clearWinTeleport = new Button
+            {
+                Text = "清除",
+                Location = new Point(152, 218),
+                Size = new Size(70, 28),
+                Font = Ui.BaseFont,
+                AccessibleName = "清除勝利傳送"
+            };
+            clearWinTeleport.Click += (_, _) => { working.WinTeleport = null; UpdateTeleportLabels(); };
+            encounter.Controls.Add(clearWinTeleport);
+
+            loseTeleportLabel = new Label
+            {
+                Location = new Point(280, 196),
+                Size = new Size(420, 22),
+                Font = Ui.BaseFont,
+                Text = "",
+                AccessibleName = "失敗後傳送"
+            };
+            encounter.Controls.Add(loseTeleportLabel);
+
+            var setLoseTeleport = new Button
+            {
+                Text = "設定失敗傳送...",
+                Location = new Point(280, 218),
+                Size = new Size(130, 28),
+                Font = Ui.BaseFont,
+                AccessibleName = "設定失敗傳送"
+            };
+            setLoseTeleport.Click += (_, _) =>
+            {
+                TeleportDef? edited = TeleportEditDialog.Edit(this, working.LoseTeleport, mapNames, "設定失敗後傳送");
+                if (edited != null)
+                {
+                    working.LoseTeleport = edited;
+                    UpdateTeleportLabels();
+                }
+            };
+            encounter.Controls.Add(setLoseTeleport);
+
+            var clearLoseTeleport = new Button
+            {
+                Text = "清除",
+                Location = new Point(416, 218),
+                Size = new Size(70, 28),
+                Font = Ui.BaseFont,
+                AccessibleName = "清除失敗傳送"
+            };
+            clearLoseTeleport.Click += (_, _) => { working.LoseTeleport = null; UpdateTeleportLabels(); };
+            encounter.Controls.Add(clearLoseTeleport);
+
             var teleport = new GroupBox
             {
                 Text = "傳送",
-                Location = new Point(12, 466),
-                Size = new Size(528, 166),
+                Location = new Point(12, 606),
+                Size = new Size(720, 166),
                 Font = Ui.BaseFont,
                 AccessibleName = "傳送"
             };
@@ -482,6 +665,7 @@ namespace DevForge
 
             Controls.Add(basic);
             Controls.Add(reward);
+            Controls.Add(encounter);
             Controls.Add(teleport);
             Controls.Add(buttons);
 
@@ -539,14 +723,26 @@ namespace DevForge
             }
         }
 
-        private void UpdateTeleportLabels()
+                private void UpdateTeleportLabels()
         {
             teleportLabel.Text = working.Teleport == null
-                ? "互動後傳送：未設定"
-                : "互動後傳送：" + working.Teleport;
+                ? "未設定傳送"
+                : $"傳送到：{working.Teleport.Map}（{working.Teleport.X}，{working.Teleport.Y}）";
             playedTeleportLabel.Text = working.PlayedTeleport == null
-                ? "章節播畢後傳送：未設定"
-                : "章節播畢後傳送：" + working.PlayedTeleport;
+                ? "未設定播畢後傳送"
+                : $"播畢後傳送到：{working.PlayedTeleport.Map}（{working.PlayedTeleport.X}，{working.PlayedTeleport.Y}）";
+            if (winTeleportLabel != null)
+            {
+                winTeleportLabel.Text = working.WinTeleport == null
+                    ? "勝利後傳送：未設定"
+                    : $"勝利後傳送：{working.WinTeleport.Map}（{working.WinTeleport.X}，{working.WinTeleport.Y}）";
+            }
+            if (loseTeleportLabel != null)
+            {
+                loseTeleportLabel.Text = working.LoseTeleport == null
+                    ? "失敗後傳送：未設定"
+                    : $"失敗後傳送：{working.LoseTeleport.Map}（{working.LoseTeleport.X}，{working.LoseTeleport.Y}）";
+            }
         }
 
         private void Confirm()
@@ -561,6 +757,18 @@ namespace DevForge
             working.SfxVolume = (float)sfxVolumeBox.Value / 100f;
             working.UnlockBag = bagCheck.Checked;
             working.UnlockEquipment = equipCheck.Checked;
+
+            working.EnemyId = EmptyToNull(enemyIdBox.Text);
+            working.EncounterType = EmptyToNull(encounterTypeCombo.Text);
+            working.EncounterMode = EmptyToNull(encounterModeCombo.Text);
+            working.EncounterIntro = EmptyToNull(encounterIntroBox.Text);
+            working.WinMessage = EmptyToNull(winMessageBox.Text);
+            working.LoseMessage = EmptyToNull(loseMessageBox.Text);
+            working.WinChapter = winChapterCombo.SelectedIndex <= 0 ? null : winChapterCombo.SelectedItem?.ToString();
+            working.WinGiveItem = EmptyToNull(winItemBox.Text);
+            working.WinUnlockBag = winBagCheck.Checked;
+            working.WinUnlockEquipment = winEquipCheck.Checked;
+            working.RemoveAfterWin = removeAfterWinCheck.Checked;
             Result = working;
             DialogResult = DialogResult.OK;
         }

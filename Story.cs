@@ -21,6 +21,17 @@ namespace AccessibleGridGame
         /// <summary>給存檔使用的已播放章節快照。</summary>
         public static IReadOnlyCollection<string> PlayedChapterNames => playedChapters;
 
+        /// <summary>查詢某章節是否已播放（供地圖事件判斷用）。</summary>
+        public static bool HasPlayedChapter(string chapterName)
+        {
+            if (string.IsNullOrWhiteSpace(chapterName))
+            {
+                return false;
+            }
+
+            return playedChapters.Contains(chapterName);
+        }
+
         /// <summary>讀檔時還原已播放章節，避免玩家被迫重看舊劇情。</summary>
         public static void RestorePlayedChapters(IEnumerable<string> chapters)
         {

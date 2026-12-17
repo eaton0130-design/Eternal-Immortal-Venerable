@@ -63,6 +63,7 @@ namespace DevForge
         private readonly GitView gitView;
         private readonly SaveLabView saveLabView;
         private readonly CharacterEditorView characterView;
+        private readonly BattleAudioEditorView battleAudioView;
 
         private ForgeView? currentView;
         private Process? gameProcess;
@@ -85,8 +86,8 @@ namespace DevForge
                 Dock = DockStyle.Fill,
                 Font = Ui.BaseFont,
                 IntegralHeight = false,
-                AccessibleName = "模組清單，共 9 項，上下鍵選擇，Enter 開啟",
-                AccessibleDescription = "Alt 加 1 到 9 可直接跳到對應模組"
+                AccessibleName = "模組清單，共 10 項，上下鍵選擇，Enter 開啟",
+                AccessibleDescription = "Alt 加 1 到 9 或 Alt 加 0 可直接跳到對應模組"
             };
 
             hostPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6) };
@@ -112,6 +113,7 @@ namespace DevForge
             gitView = new GitView(this);
             saveLabView = new SaveLabView(this);
             characterView = new CharacterEditorView(this);
+            battleAudioView = new BattleAudioEditorView(this);
 
             views.Add(homeView);
             views.Add(storyView);
@@ -122,6 +124,7 @@ namespace DevForge
             views.Add(gitView);
             views.Add(saveLabView);
             views.Add(characterView);
+            views.Add(battleAudioView);
 
             string[] moduleNames =
             {
@@ -133,7 +136,8 @@ namespace DevForge
                 "建置發佈",
                 "版本控制",
                 "存檔實驗室",
-                "角色編輯"
+                "角色編輯",
+                "戰鬥音效"
             };
 
             for (int i = 0; i < moduleNames.Length; i++)
@@ -243,6 +247,12 @@ namespace DevForge
                 return true;
             }
 
+            if ((modifiers & Keys.Alt) != 0 && key == Keys.D0)
+            {
+                ActivateModule(9);
+                return true;
+            }
+
             if (key == Keys.F5 && (modifiers & Keys.Shift) != 0)
             {
                 StopGame();
@@ -292,7 +302,7 @@ namespace DevForge
         private void SpeakHelp()
         {
             const string help =
-                "操作說明。Alt 加 1 到 9 切換模組。F1 聽說明。F2 重新整理目前模組。"
+                "操作說明。Alt 加 1 到 9 或 Alt 加 0 切換模組。F1 聽說明。F2 重新整理目前模組。"
                 + "F5 建置並啟動遊戲。Shift F5 停止遊戲。Ctrl B 只建置。F6 跑目前選取的測試。"
                 + "F7 發佈單一執行檔。F8 打包成 zip。F9 全專案健檢。Ctrl S 儲存目前編輯。Tab 移動焦點，Enter 執行。"
                 + "工坊啟動時會自動檢查原始碼，有更新就重新打包並重新啟動。";

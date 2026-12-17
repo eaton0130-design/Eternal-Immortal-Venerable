@@ -22,6 +22,7 @@ namespace DevForge
         private readonly CheckBox equipCheck;
         private readonly TextBox itemsBox;
         private readonly TextBox equippedBox;
+        private readonly TextBox defeatedEncountersBox;
         private readonly CheckedListBox chapterList;
         private readonly Label mapSizeLabel;
 
@@ -138,6 +139,21 @@ namespace DevForge
             };
             editor.Controls.Add(chapterList);
 
+            editor.Controls.Add(Fields.Text("已擊敗地圖遭遇（每行一筆，勿拆開遭遇識別碼）", 16, 612, 520));
+            defeatedEncountersBox = new TextBox
+            {
+                Location = new Point(16, 638),
+                Size = new Size(500, 100),
+                Multiline = true,
+                ScrollBars = ScrollBars.Vertical,
+                WordWrap = false,
+                Font = Ui.BaseFont,
+                AccessibleName = "已擊敗地圖遭遇清單",
+                AccessibleDescription = "每行一筆已擊敗遭遇識別碼；留空代表沒有已擊敗遭遇"
+            };
+            defeatedEncountersBox.TextChanged += (_, _) => MarkDirty();
+            editor.Controls.Add(defeatedEncountersBox);
+
             Controls.Add(editor);
             Ui.AddTop(this, info, row);
         }
@@ -207,6 +223,7 @@ namespace DevForge
             current.BagUnlocked = bagCheck.Checked;
             current.EquipmentUnlocked = equipCheck.Checked;
             current.InventoryItems = SplitItems(itemsBox.Text);
+            current.DefeatedEncounters = SplitEncounterKeys(defeatedEncountersBox.Text);
             current.EquippedItemId = string.IsNullOrWhiteSpace(equippedBox.Text) ? null : equippedBox.Text.Trim();
             current.PlayedChapters = CheckedChapters();
 
@@ -300,6 +317,7 @@ namespace DevForge
             equipCheck.Checked = current.EquipmentUnlocked;
             itemsBox.Text = string.Join(", ", current.InventoryItems);
             equippedBox.Text = current.EquippedItemId ?? "";
+            defeatedEncountersBox.Text = string.Join(Environment.NewLine, current.DefeatedEncounters);
 
             for (int i = 0; i < chapterList.Items.Count; i++)
             {
@@ -374,6 +392,15 @@ namespace DevForge
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
         }
+
+            private static List<string> SplitEncounterKeys(string text)
+            {
+                return text.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(item => item.Trim())
+                .Where(item => item.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            }
 
         private void DeleteSave()
         {

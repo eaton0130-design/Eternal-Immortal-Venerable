@@ -15,6 +15,7 @@ namespace AccessibleGridGame
         public int X { get; set; }
         public int Y { get; set; }
         public List<string> PlayedChapters { get; set; } = new List<string>();
+        public List<string> DefeatedEncounters { get; set; } = new List<string>();
         public bool BagUnlocked { get; set; }
         public bool EquipmentUnlocked { get; set; }
         public List<string> InventoryItems { get; set; } = new List<string>();
@@ -53,7 +54,7 @@ namespace AccessibleGridGame
         public static bool Exists => File.Exists(SavePath);
 
         /// <summary>寫入存檔；成功回傳 true，失敗（例如唯讀資料夾）回傳 false。</summary>
-        public static bool Save(string mapName, int x, int y, IEnumerable<string> playedChapters)
+        public static bool Save(string mapName, int x, int y, IEnumerable<string> playedChapters, IEnumerable<string> defeatedEncounters)
         {
             string tempPath = SavePath + ".tmp";
 
@@ -66,6 +67,7 @@ namespace AccessibleGridGame
                     X = x,
                     Y = y,
                     PlayedChapters = new List<string>(playedChapters),
+                    DefeatedEncounters = new List<string>(defeatedEncounters),
                     BagUnlocked = PlayerInventory.BagUnlocked,
                     EquipmentUnlocked = PlayerInventory.EquipmentUnlocked,
                     InventoryItems = PlayerInventory.ExportItemIds(),
@@ -123,6 +125,7 @@ namespace AccessibleGridGame
                 }
 
                 loaded.PlayedChapters ??= new List<string>();
+                loaded.DefeatedEncounters ??= new List<string>();
                 loaded.InventoryItems ??= new List<string>();
                 data = loaded;
                 return true;

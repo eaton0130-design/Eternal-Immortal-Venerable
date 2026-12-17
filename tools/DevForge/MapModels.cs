@@ -102,6 +102,45 @@ namespace DevForge
         /// <summary>音量倍率，1 為原音量；空白用遊戲預設。</summary>
         public float? SfxVolume { get; set; }
 
+        // === A1 地圖即時戰鬥（供劇情/boss/普通怪遭遇使用）===
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? EnemyId { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? EncounterMode { get; set; } // auto / optional
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? EncounterType { get; set; } // normal / boss / story
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? EncounterIntro { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WinMessage { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LoseMessage { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WinChapter { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? WinGiveItem { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool WinUnlockBag { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool WinUnlockEquipment { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TeleportDef? WinTeleport { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TeleportDef? LoseTeleport { get; set; }
+
+        public bool RemoveAfterWin { get; set; } = true;
+
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Extra { get; set; }
 
@@ -123,6 +162,19 @@ namespace DevForge
                 PlayedTeleport = PlayedTeleport?.Clone(),
                 Sfx = Sfx,
                 SfxVolume = SfxVolume,
+                EnemyId = EnemyId,
+                EncounterMode = EncounterMode,
+                EncounterType = EncounterType,
+                EncounterIntro = EncounterIntro,
+                WinMessage = WinMessage,
+                LoseMessage = LoseMessage,
+                WinChapter = WinChapter,
+                WinGiveItem = WinGiveItem,
+                WinUnlockBag = WinUnlockBag,
+                WinUnlockEquipment = WinUnlockEquipment,
+                WinTeleport = WinTeleport?.Clone(),
+                LoseTeleport = LoseTeleport?.Clone(),
+                RemoveAfterWin = RemoveAfterWin,
                 Extra = Extra
             };
         }

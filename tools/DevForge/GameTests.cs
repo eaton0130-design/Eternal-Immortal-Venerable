@@ -20,6 +20,7 @@ namespace DevForge
         public int SeedX { get; init; }
         public int SeedY { get; init; }
         public string[] SeedChapters { get; init; } = Array.Empty<string>();
+        public string[] SeedDefeatedEncounters { get; init; } = Array.Empty<string>();
         public bool SeedBag { get; init; }
         public bool SeedEquipment { get; init; }
         public string[] SeedItems { get; init; } = Array.Empty<string>();
@@ -35,6 +36,7 @@ namespace DevForge
         public bool? ExpectedEquipment { get; init; }
         public string[] ExpectedItems { get; init; } = Array.Empty<string>();
         public string[] ExpectedChapters { get; init; } = Array.Empty<string>();
+        public string[] ExpectedDefeatedEncounters { get; init; } = Array.Empty<string>();
         public string[] UnexpectedChapters { get; init; } = Array.Empty<string>();
 
         public override string ToString() => $"{Name}：{Description}";
@@ -125,12 +127,14 @@ namespace DevForge
                 SeedX = 5,
                 SeedY = 8,
                 SeedChapters = new[] { "第一段", "第二段" },
+                SeedDefeatedEncounters = new[] { "5,8:smoke_test_encounter::" },
                 Steps = new[] { Keys.Space, Keys.C },
                 ExpectedText = new[] { "目前位置：X 5，Y 8", "下山山道" },
                 ExpectedMap = "凌虛峰",
                 ExpectedX = 5,
                 ExpectedY = 8,
-                ExpectedChapters = new[] { "第一段", "第二段" }
+                ExpectedChapters = new[] { "第一段", "第二段" },
+                ExpectedDefeatedEncounters = new[] { "5,8:smoke_test_encounter::" }
             },
             new GameTest
             {
@@ -220,6 +224,7 @@ namespace DevForge
                     X = test.SeedX,
                     Y = test.SeedY,
                     PlayedChapters = test.SeedChapters.ToList(),
+                    DefeatedEncounters = test.SeedDefeatedEncounters.ToList(),
                     BagUnlocked = test.SeedBag,
                     EquipmentUnlocked = test.SeedEquipment,
                     InventoryItems = test.SeedItems.ToList(),
@@ -395,6 +400,14 @@ namespace DevForge
                 if (save.PlayedChapters.Contains(chapter, StringComparer.Ordinal))
                 {
                     result.Fail($"存檔不該標記「{chapter}」已播放。");
+                }
+            }
+
+            foreach (string encounter in test.ExpectedDefeatedEncounters)
+            {
+                if (!save.DefeatedEncounters.Contains(encounter, StringComparer.OrdinalIgnoreCase))
+                {
+                    result.Fail($"存檔已擊敗遭遇缺少「{encounter}」。");
                 }
             }
         }

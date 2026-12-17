@@ -19,6 +19,7 @@ namespace DevForge
         public int X { get; set; }
         public int Y { get; set; }
         public List<string> PlayedChapters { get; set; } = new List<string>();
+        public List<string> DefeatedEncounters { get; set; } = new List<string>();
         public bool BagUnlocked { get; set; }
         public bool EquipmentUnlocked { get; set; }
         public List<string> InventoryItems { get; set; } = new List<string>();
@@ -57,6 +58,7 @@ namespace DevForge
                 }
 
                 data.PlayedChapters ??= new List<string>();
+                data.DefeatedEncounters ??= new List<string>();
                 data.InventoryItems ??= new List<string>();
                 return data;
             }

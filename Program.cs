@@ -16,6 +16,7 @@ namespace AccessibleGridGame
 
         public event Action? ContinueRequested;
         public event Action? NewGameRequested;
+        public event Action? BattleModeRequested;
         public event Action? SettingsRequested;
         public event Action? ExitRequested;
 
@@ -30,12 +31,13 @@ namespace AccessibleGridGame
             lblTitle.AutoSize = true;
             lblTitle.TabIndex = 0;
 
-            string[] labels = { "繼續遊戲(&C)", "新遊戲(&N)", "設定(&O)", "結束遊戲(&Q)" };
-            string[] accessibleNames = { "繼續遊戲", "新遊戲", "設定", "結束遊戲" };
+            string[] labels = { "繼續遊戲(&C)", "新遊戲(&N)", "純戰鬥模式(&B)", "設定(&O)", "結束遊戲(&Q)" };
+            string[] accessibleNames = { "繼續遊戲", "新遊戲", "純戰鬥模式", "設定", "結束遊戲" };
             string[] descriptions =
             {
                 "按下 Enter 讀取上次的存檔進度",
                 "按下 Enter 重新開始遊戲；已有存檔時會先自動備份舊進度",
+                "按下 Enter 進入純戰鬥模式，用葉凌天選擇對手進行即時戰鬥，所有技能全解鎖",
                 "按下 Enter 開啟設定選單",
                 "按下 Enter 關閉並離開遊戲"
             };
@@ -62,7 +64,7 @@ namespace AccessibleGridGame
                 this.Controls.Add(btn);
             }
 
-            btnSettings = menuButtons[2];
+            btnSettings = menuButtons[3];
 
             // 繼續遊戲：沒有存檔時直接給玩家明確提示，不要讓他對著空氣按 Enter。
             menuButtons[0].Click += (_, _) =>
@@ -85,12 +87,18 @@ namespace AccessibleGridGame
                 NewGameRequested?.Invoke();
             };
 
+            menuButtons[2].Click += (_, _) =>
+            {
+                UiSounds.Configure();
+                BattleModeRequested?.Invoke();
+            };
+
             btnSettings.Click += (_, _) =>
             {
                 UiSounds.Configure();
                 SettingsRequested?.Invoke();
             };
-            menuButtons[3].Click += async (_, _) =>
+            menuButtons[4].Click += async (_, _) =>
             {
                 UiSounds.Configure();
                 ScreenReader.Speak("結束遊戲。");
@@ -110,7 +118,7 @@ namespace AccessibleGridGame
         /// <summary>從設定畫面返回時，把焦點停在「設定」，玩家比較不會迷路。</summary>
         public void FocusSettings()
         {
-            selectedIndex = 2;
+            selectedIndex = 3;
             btnSettings.Focus();
         }
 
@@ -150,6 +158,7 @@ namespace AccessibleGridGame
         private readonly BagView bagView;
         private readonly EquipmentView equipmentView;
         private readonly SettingsView settingsView;
+        private readonly BattleView battleView;
         private readonly List<UserControl> allViews;
         private UserControl? currentView;
 
@@ -173,11 +182,13 @@ namespace AccessibleGridGame
             bagView = new BagView();
             equipmentView = new EquipmentView();
             settingsView = new SettingsView();
+            battleView = new BattleView();
 
-            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, settingsView };
+            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, settingsView, battleView };
 
             menuView.ContinueRequested += ContinueGame;
             menuView.NewGameRequested += StartNewGame;
+            menuView.BattleModeRequested += ShowBattleMode;
             menuView.SettingsRequested += ShowSettings;
             menuView.ExitRequested += () => Application.Exit();
 
@@ -201,6 +212,7 @@ namespace AccessibleGridGame
             equipmentView.BackRequested += ShowGameMenu;
             equipmentView.Changed += SaveProgress;
             settingsView.BackRequested += ReturnFromSettings;
+            battleView.BackRequested += ShowMenu;
 
             foreach (UserControl view in allViews)
             {
@@ -246,6 +258,10 @@ namespace AccessibleGridGame
             else if (currentView == settingsView)
             {
                 settingsView.HandleKey(e);
+            }
+            else if (currentView == battleView)
+            {
+                battleView.HandleKey(e);
             }
         }
 
@@ -314,6 +330,14 @@ namespace AccessibleGridGame
             settingsView.Activate();
         }
 
+        private void ShowBattleMode()
+        {
+            // 純戰鬥模式是獨立練習場，不碰主線地圖進度。
+            BackgroundMusic.Stop();
+            SwitchTo(battleView);
+            battleView.Activate();
+        }
+
         private void ReturnFromSettings()
         {
             // 設定畫面不會停音樂，這裡再喊一次只是保險；同一首還在播時直接略過，不會重播。
@@ -342,6 +366,7 @@ namespace AccessibleGridGame
 
             StoryView.RestorePlayedChapters(data.PlayedChapters);
             PlayerInventory.Restore(data.BagUnlocked, data.EquipmentUnlocked, data.InventoryItems, data.EquippedItemId);
+            mapView.RestoreDefeatedEncounters(data.DefeatedEncounters);
             mapView.EnterMap(data.Map, data.X, data.Y, "讀取存檔。");
             SwitchTo(mapView);
             mapView.Activate();
@@ -377,7 +402,8 @@ namespace AccessibleGridGame
                 mapView.CurrentMapName,
                 mapView.PlayerX,
                 mapView.PlayerY,
-                StoryView.PlayedChapterNames);
+                StoryView.PlayedChapterNames,
+                mapView.DefeatedEncounterKeys);
 
             gameMenuView.ShowNotice(ok
                 ? "進度已儲存。"
@@ -396,7 +422,8 @@ namespace AccessibleGridGame
                 mapView.CurrentMapName,
                 mapView.PlayerX,
                 mapView.PlayerY,
-                StoryView.PlayedChapterNames);
+                StoryView.PlayedChapterNames,
+                mapView.DefeatedEncounterKeys);
         }
 
         private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)

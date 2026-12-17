@@ -1,0 +1,133 @@
+{
+  "normalAttackKey": "Space",
+  "skillSlots": [
+    {
+      "key": "J",
+      "skillId": "sword_qi"
+    },
+    {
+      "key": "K",
+      "skillId": "sword_glide"
+    },
+    {
+      "key": "L",
+      "skillId": "fentan_yijian"
+    },
+    {
+      "key": "U",
+      "skillId": "kunyao_lock"
+    },
+    {
+      "key": "I",
+      "skillId": "flying_sword"
+    },
+    {
+      "key": "O",
+      "skillId": "spirit_guard"
+    }
+  ],
+  "skills": [
+    {
+      "id": "basic_slash",
+      "name": "劍斬",
+      "type": "melee",
+      "description": "基礎近戰劍斬，沒有靈力也能砍。",
+      "manaCost": 0,
+      "cooldownMs": 700,
+      "range": 1,
+      "damageMultiplier": 1.0,
+      "flatDamage": 0,
+      "effect": "damage",
+      "sfx": "sounds/basic attack.ogg",
+      "unlockNote": "基礎招式"
+    },
+    {
+      "id": "sword_qi",
+      "name": "劍氣斬",
+      "type": "line",
+      "description": "將劍氣震出，隔著一段距離斬擊敵人。",
+      "manaCost": 8,
+      "cooldownMs": 2600,
+      "range": 3,
+      "damageMultiplier": 1.2,
+      "flatDamage": 10,
+      "effect": "damage",
+      "sfx": "sounds/sword_qi.ogg",
+      "unlockNote": "01-03 章劍氣雛形"
+    },
+    {
+      "id": "sword_glide",
+      "name": "御劍滑翔",
+      "type": "dash",
+      "description": "御劍滑行一段距離，快速拉開或追擊。",
+      "manaCost": 6,
+      "cooldownMs": 3200,
+      "range": 3,
+      "damageMultiplier": 0.0,
+      "flatDamage": 0,
+      "effect": "dash",
+      "sfx": "",
+      "unlockNote": "04 章御劍滑翔"
+    },
+    {
+      "id": "fentan_yijian",
+      "name": "焚天一劍",
+      "type": "line",
+      "description": "凝聚火系劍氣爆發重斬，傷害高但耗靈。",
+      "manaCost": 18,
+      "cooldownMs": 6500,
+      "range": 3,
+      "damageMultiplier": 2.2,
+      "flatDamage": 28,
+      "effect": "damage",
+      "sfx": "",
+      "unlockNote": "06 章焚天劍法"
+    },
+    {
+      "id": "kunyao_lock",
+      "name": "捆妖鎖",
+      "type": "ranged",
+      "description": "以捆妖鎖困住敵人，使其短暫無法移動。",
+      "manaCost": 10,
+      "cooldownMs": 8000,
+      "range": 4,
+      "damageMultiplier": 0.3,
+      "flatDamage": 4,
+      "effect": "bind",
+      "bindMs": 2200,
+      "sfx": "",
+      "unlockNote": "01 章獎勵"
+    },
+    {
+      "id": "flying_sword",
+      "name": "御劍飛擊",
+      "type": "ranged",
+      "description": "御使飛劍突刺敵人，距離遠且迅猛。",
+      "manaCost": 12,
+      "cooldownMs": 4200,
+      "range": 5,
+      "damageMultiplier": 1.4,
+      "flatDamage": 16,
+      "effect": "damage",
+      "requiresItem": "flying_sword",
+      "sfx": "",
+      "unlockNote": "持有飛劍後可用"
+    },
+    {
+      "id": "spirit_guard",
+      "name": "靈力護體",
+      "type": "self",
+      "description": "運轉靈力護住周身，短時間提高防禦。",
+      "manaCost": 10,
+      "cooldownMs": 9000,
+      "range": 0,
+      "damageMultiplier": 0.0,
+      "flatDamage": 0,
+      "effect": "guard",
+      "guardMs": 3500,
+      "defenseBonus": 8,
+      "sfx": "",
+      "unlockNote": "基礎防禦法門"
+    }
+  ]
+}
