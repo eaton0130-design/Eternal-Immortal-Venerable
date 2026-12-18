@@ -1,13 +1,22 @@
 {
   "第一段": {
-    "music": "music/opening.mp3",
-    "volume": 0.2,
-    "loop": true,
-    "stopAt": "故事就此展開"
+    "music": "music/opening.mp3",
+    "volume": 0.2,
+    "loop": true,
+    "stopAt": "故事就此展開",
+    "layers": []
   },
   "第三段": {
     "music": "music/music_2.mp3",
     "volume": 0.2,
-    "loop": true
+    "loop": true,
+    "layers": []
+  },
+  "第九段": {
+    "music": "music/music_2.mp3",
+    "volume": 0.2,
+    "loop": true,
+    "startAt": "隔天一早，葉凌天從小木屋裡出來，準備前往任務大殿。",
+    "layers": []
   }
 }

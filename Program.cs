@@ -157,6 +157,7 @@ namespace AccessibleGridGame
         private readonly CharacterView characterView;
         private readonly BagView bagView;
         private readonly EquipmentView equipmentView;
+        private readonly SkillsView skillsView;
         private readonly SettingsView settingsView;
         private readonly BattleView battleView;
         private readonly List<UserControl> allViews;
@@ -181,10 +182,11 @@ namespace AccessibleGridGame
             characterView = new CharacterView();
             bagView = new BagView();
             equipmentView = new EquipmentView();
+            skillsView = new SkillsView();
             settingsView = new SettingsView();
             battleView = new BattleView();
 
-            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, settingsView, battleView };
+            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, skillsView, settingsView, battleView };
 
             menuView.ContinueRequested += ContinueGame;
             menuView.NewGameRequested += StartNewGame;
@@ -206,6 +208,7 @@ namespace AccessibleGridGame
             gameMenuView.ItemSelected += OnGameMenuItemSelected;
             gameMenuView.SaveRequested += SaveFromGameMenu;
             gameMenuView.BackRequested += ReturnToMap;
+            skillsView.BackRequested += ReturnToGameMenu;
             characterView.BackRequested += ShowGameMenu;
             bagView.BackRequested += ShowGameMenu;
             bagView.Changed += SaveProgress;
@@ -242,6 +245,10 @@ namespace AccessibleGridGame
             else if (currentView == gameMenuView)
             {
                 gameMenuView.HandleKey(e);
+            }
+            else if (currentView == skillsView)
+            {
+                skillsView.HandleKey(e);
             }
             else if (currentView == characterView)
             {
@@ -465,11 +472,27 @@ namespace AccessibleGridGame
                 SwitchTo(equipmentView);
                 equipmentView.Activate();
             }
+            else if (index == 3)
+            {
+                if (!SkillsView.HasAnyLearnedSkill())
+                {
+                    gameMenuView.ShowLocked(index);
+                    return;
+                }
+
+                SwitchTo(skillsView);
+                skillsView.Activate();
+            }
             else
             {
-                // 技能先占位，等以後擴充
                 gameMenuView.ShowNotImplemented(index);
             }
+        }
+
+        private void ReturnToGameMenu()
+        {
+            SwitchTo(gameMenuView);
+            gameMenuView.FocusSelected();
         }
 
         private void ReturnToMap()

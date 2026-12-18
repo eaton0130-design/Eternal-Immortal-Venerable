@@ -297,7 +297,7 @@ namespace AccessibleGridGame
                 Range = s.Range,
                 TelegraphMs = s.TelegraphMs,
                 Message = s.Message,
-                Sfx = s.Sfx,
+                Sfx = s.Sfx ?? string.Empty,
                 SfxVolume = s.SfxVolume
             };
         }
@@ -321,7 +321,7 @@ namespace AccessibleGridGame
                 DefenseBonus = s.DefenseBonus,
                 RequiresItem = s.RequiresItem,
                 UnlockNote = s.UnlockNote,
-                Sfx = s.Sfx,
+                Sfx = s.Sfx ?? string.Empty,
                 SfxVolume = s.SfxVolume
             };
         }

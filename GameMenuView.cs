@@ -95,6 +95,20 @@ namespace AccessibleGridGame
             buttons[0].Focus();
         }
 
+        /// <summary>回選單時把焦點放回上次選取的項目。</summary>
+        public void FocusSelected()
+        {
+            FocusItem(focusedIndex);
+        }
+
+        private void FocusItem(int index)
+        {
+            if (buttons == null || buttons.Length == 0) return;
+            if (index < 0 || index >= buttons.Length) index = 0;
+            focusedIndex = index;
+            buttons[focusedIndex].Focus();
+        }
+
         /// <summary>尚未開放的功能提示。</summary>
         public void ShowNotImplemented(int index)
         {
