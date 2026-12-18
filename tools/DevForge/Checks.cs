@@ -528,6 +528,16 @@ namespace DevForge
                         }
                     }
 
+                    if (ev.EnemyIds != null)
+                    {
+                        foreach (string enemyId in ev.EnemyIds)
+                        {
+                            if (!string.IsNullOrWhiteSpace(enemyId) && !enemyIds.Contains(enemyId))
+                            {
+                                results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 引用不存在的敵人「{enemyId}」。", project.MapPath));
+                            }
+                        }
+                    }
                     if (!string.IsNullOrWhiteSpace(ev.EnemyId) && !enemyIds.Contains(ev.EnemyId!))
                     {
                         results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 引用不存在的敵人「{ev.EnemyId}」。", project.MapPath));
@@ -546,6 +556,7 @@ namespace DevForge
                         && string.IsNullOrWhiteSpace(ev.Sfx)
                         && ev.SfxVolume == null
                         && string.IsNullOrWhiteSpace(ev.EnemyId)
+                        && (ev.EnemyIds == null || ev.EnemyIds.Count == 0)
                         && string.IsNullOrWhiteSpace(ev.EncounterMode)
                         && string.IsNullOrWhiteSpace(ev.EncounterType)
                         && string.IsNullOrWhiteSpace(ev.EncounterIntro)

@@ -80,6 +80,8 @@ namespace AccessibleGridGame
         // === A1 地圖即時戰鬥（參數先行，方便劇情/工坊呼叫）===
         // EnemyId 對應 enemies.json；有值就視為可戰鬥遭遇。
         public string EnemyId { get; set; } = "";
+        // 多敵人支援：可同時設定多個敵人。若有 EnemyIds 就優先使用；否則回退 EnemyId（相容舊檔）。
+        public List<string> EnemyIds { get; set; } = new List<string>();
         // auto = 進入/觸發即開打；optional = 玩家可選擇（Enter 開打）。
         public string EncounterMode { get; set; } = "";
         // boss/story/normal（boss/story 預設自動開打）
@@ -99,7 +101,27 @@ namespace AccessibleGridGame
         public TeleportRequest? LoseTeleport { get; set; }
         public bool RemoveAfterWin { get; set; } = true;
 
-        public bool HasEncounter => !string.IsNullOrWhiteSpace(EnemyId);
+        public List<string> GetEncounterEnemyIds()
+        {
+            var result = new List<string>();
+            if (EnemyIds != null)
+            {
+                foreach (string id in EnemyIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        result.Add(id.Trim());
+                    }
+                }
+            }
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(EnemyId))
+            {
+                result.Add(EnemyId.Trim());
+            }
+            return result;
+        }
+
+        public bool HasEncounter => GetEncounterEnemyIds().Count > 0;
     }
 
     /// <summary>
@@ -127,22 +149,17 @@ namespace AccessibleGridGame
         // A1 地圖即時戰鬥狀態（就在同一張地圖上打）
         private bool inBattle;
         private MapEvent? activeBattleEvent;
-        private EnemyDef? activeEnemy;
-        private int battleEnemyX;
-        private int battleEnemyY;
-        private int battlePlayerHp;
+        private readonly List<BattleEnemy> battleEnemies = new List<BattleEnemy>();
         private int battlePlayerMaxHp;
-        private int battlePlayerMana;
+        private int battlePlayerHp;
         private int battlePlayerMaxMana;
+        private int battlePlayerMana;
         private int battlePlayerAttack;
         private int battlePlayerDefense;
         private bool battleFacingRight = true;
         private int battleGuardMsRemaining;
-        private int battleBindMsRemaining;
         private readonly Dictionary<string, DateTime> battlePlayerCooldowns = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, DateTime> battleEnemyCooldowns = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         private DateTime battleLastMoveAt = DateTime.MinValue;
-        private DateTime battleLastEnemyMoveAt = DateTime.MinValue;
         private DateTime battleLastStatusSpeakAt = DateTime.MinValue;
 
         // 載入新地圖時，Focus 引发的補報不會重複講一次
@@ -513,7 +530,7 @@ namespace AccessibleGridGame
                 // 切到劇情/選單時先暫停地圖戰鬥計時器；回來後若仍在戰鬥會由戰鬥流程自行繼續。
                 battleTimer?.Stop();
             }
-            else if (inBattle && activeEnemy != null)
+            else if (inBattle && battleEnemies.Count > 0)
             {
                 battleTimer?.Start();
             }
@@ -521,10 +538,32 @@ namespace AccessibleGridGame
 
         private static string EncounterKey(MapEvent ev)
         {
-            return $"{ev.X},{ev.Y}:{ev.EnemyId}:{ev.Chapter}:{ev.Hint}";
+            string enemyPart = string.Join("|", ev.GetEncounterEnemyIds());
+            if (string.IsNullOrWhiteSpace(enemyPart))
+            {
+                enemyPart = ev.EnemyId ?? "";
+            }
+            return $"{ev.X},{ev.Y}:{enemyPart}:{ev.Chapter}:{ev.Hint}";
         }
 
-        private static bool IsAutoEncounter(MapEvent ev)
+                private sealed class BattleEnemy
+        {
+            public BattleEnemy(EnemyDef def, int x, int y)
+            {
+                Def = def;
+                X = x;
+                Y = y;
+            }
+
+            public EnemyDef Def { get; }
+            public int X { get; set; }
+            public int Y { get; set; }
+            public int BindMsRemaining { get; set; }
+            public DateTime LastMoveAt { get; set; } = DateTime.MinValue;
+            public Dictionary<string, DateTime> Cooldowns { get; } = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        }
+
+private static bool IsAutoEncounter(MapEvent ev)
         {
             string mode = (ev.EncounterMode ?? "").Trim().ToLowerInvariant();
             string type = (ev.EncounterType ?? "").Trim().ToLowerInvariant();
@@ -544,30 +583,39 @@ namespace AccessibleGridGame
 
         private static string GetEncounterDisplayName(MapEvent ev)
         {
-            EnemyDef? def = BattleCatalog.FindEnemy(ev.EnemyId);
-            if (def != null)
+            List<string> ids = ev.GetEncounterEnemyIds();
+            if (ids.Count == 0)
             {
-                return def.Name;
+                return string.IsNullOrWhiteSpace(ev.Hint) ? "敵人" : ev.Hint;
             }
 
-            if (!string.IsNullOrWhiteSpace(ev.Hint))
+            var names = new List<string>();
+            foreach (string id in ids)
             {
-                return ev.Hint;
+                EnemyDef? def = BattleCatalog.FindEnemy(id);
+                names.Add(def?.Name ?? id);
             }
 
-            return "敵人";
+            if (names.Count == 1)
+            {
+                return names[0];
+            }
+
+            return $"{names[0]}等{names.Count}名敵人";
         }
 
         private string BuildBattleStatus()
         {
-            if (!inBattle || activeEnemy == null)
+            BattleEnemy? target = GetNearestBattleEnemy();
+            if (!inBattle || target == null)
             {
                 return BuildLocationText(false, "", false);
             }
 
             string guard = battleGuardMsRemaining > 0 ? $"護體中 {battleGuardMsRemaining / 1000.0:0.0} 秒。" : "";
-            string bind = battleBindMsRemaining > 0 ? $"敵人束縛 {battleBindMsRemaining / 1000.0:0.0} 秒。" : "";
-            return $"戰鬥中。{activeEnemy.Name} HP {activeEnemy.Hp}/{Math.Max(1, activeEnemy.MaxHp)}，距離 {BattleDistance()}，敵人在 {BattleDirection()}。你 HP {battlePlayerHp}/{battlePlayerMaxHp}，靈力 {battlePlayerMana}/{battlePlayerMaxMana}，位置 {playerX}，{playerY}。{guard}{bind}WASD移動，Space普攻，J技能，C戰況，Esc嘗試脫離。";
+            string bind = target.BindMsRemaining > 0 ? $"目標束縛 {target.BindMsRemaining / 1000.0:0.0} 秒。" : "";
+            string countInfo = battleEnemies.Count > 1 ? $"敵人剩餘 {battleEnemies.Count} 個。" : "";
+            return $"戰鬥中。{countInfo}目標{target.Def.Name} HP {target.Def.Hp}/{Math.Max(1, target.Def.MaxHp)}，距離 {BattleDistance(target)}，敵人在 {BattleDirection(target)}。你 HP {battlePlayerHp}/{battlePlayerMaxHp}，靈力 {battlePlayerMana}/{battlePlayerMaxMana}，位置 {playerX}，{playerY}。{guard}{bind}WASD移動，Space普攻，J技能，C戰況，Esc嘗試脫離。";
         }
 
         private string BuildLocationText(bool includeDescription, string warning = "", bool includeArrivalHint = false)
@@ -596,6 +644,46 @@ namespace AccessibleGridGame
             return JoinHint(message, suffix) + warning;
         }
 
+        private BattleEnemy? GetNearestBattleEnemy()
+        {
+            BattleEnemy? best = null;
+            int bestDist = int.MaxValue;
+            foreach (BattleEnemy enemy in battleEnemies)
+            {
+                int d = Math.Abs(playerX - enemy.X) + Math.Abs(playerY - enemy.Y);
+                if (best == null || d < bestDist)
+                {
+                    best = enemy;
+                    bestDist = d;
+                }
+            }
+            return best;
+        }
+
+        private BattleEnemy? GetEnemyAt(int x, int y)
+        {
+            foreach (BattleEnemy enemy in battleEnemies)
+            {
+                if (enemy.X == x && enemy.Y == y)
+                {
+                    return enemy;
+                }
+            }
+            return null;
+        }
+
+        private bool IsBattleCellOccupied(int x, int y, BattleEnemy? ignore = null)
+        {
+            foreach (BattleEnemy enemy in battleEnemies)
+            {
+                if (!ReferenceEquals(enemy, ignore) && enemy.X == x && enemy.Y == y)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private void StartMapBattle(MapEvent ev)
         {
             if (inBattle)
@@ -603,10 +691,10 @@ namespace AccessibleGridGame
                 return;
             }
 
-            EnemyDef? enemy = BattleCatalog.FindEnemy(ev.EnemyId);
-            if (enemy == null)
+            List<string> ids = ev.GetEncounterEnemyIds();
+            if (ids.Count == 0)
             {
-                Say($"找不到敵人資料：{ev.EnemyId}。請確認 enemies.json。");
+                Say("這個遭遇沒有設定敵人。");
                 return;
             }
 
@@ -625,54 +713,94 @@ namespace AccessibleGridGame
                 battlePlayerDefense += 2;
             }
 
+            battleEnemies.Clear();
             activeBattleEvent = ev;
-            activeEnemy = enemy;
-            battleEnemyX = Math.Clamp(playerX + (playerX < (map?.Width ?? 10) - 2 ? 1 : -1), 0, Math.Max(0, (map?.Width ?? 1) - 1));
-            battleEnemyY = playerY;
-            if (map != null)
+
+            var occupied = new HashSet<string>(StringComparer.Ordinal) { $"{playerX},{playerY}" };
+            for (int i = 0; i < ids.Count; i++)
             {
-                // 避免出生在牆上或同格
-                if (wallSet.Contains($"{battleEnemyX},{battleEnemyY}") || (battleEnemyX == playerX && battleEnemyY == playerY))
+                string enemyId = ids[i];
+                EnemyDef? def = BattleCatalog.FindEnemy(enemyId);
+                if (def == null)
                 {
-                    bool placed = false;
-                    for (int dy = -1; dy <= 1 && !placed; dy++)
-                    {
-                        for (int dx = -1; dx <= 1; dx++)
-                        {
-                            int nx = Math.Clamp(playerX + dx, 0, map.Width - 1);
-                            int ny = Math.Clamp(playerY + dy, 0, map.Height - 1);
-                            if ((nx != playerX || ny != playerY) && !wallSet.Contains($"{nx},{ny}"))
-                            {
-                                battleEnemyX = nx;
-                                battleEnemyY = ny;
-                                placed = true;
-                                break;
-                            }
-                        }
-                    }
+                    battleEnemies.Clear();
+                    activeBattleEvent = null;
+                    Say($"找不到敵人資料：{enemyId}。請確認 enemies.json。");
+                    return;
                 }
+
+                int x;
+                int y;
+                if (!TryFindBattleSpawn(i, occupied, out x, out y))
+                {
+                    x = playerX;
+                    y = playerY;
+                }
+                occupied.Add($"{x},{y}");
+                battleEnemies.Add(new BattleEnemy(def, x, y));
             }
 
             battleGuardMsRemaining = 0;
-            battleBindMsRemaining = 0;
-            battleFacingRight = battleEnemyX >= playerX;
+            battleFacingRight = battleEnemies.Count > 0 ? battleEnemies[0].X >= playerX : true;
             battlePlayerCooldowns.Clear();
-            battleEnemyCooldowns.Clear();
             battleLastMoveAt = DateTime.MinValue;
-            battleLastEnemyMoveAt = DateTime.MinValue;
             battleLastStatusSpeakAt = DateTime.Now;
             inBattle = true;
             battleTimer.Start();
 
             string intro = string.IsNullOrWhiteSpace(ev.EncounterIntro)
-                ? $"遭遇{activeEnemy.Name}！戰鬥開始。"
+                ? (battleEnemies.Count == 1
+                    ? $"遭遇{battleEnemies[0].Def.Name}！戰鬥開始。"
+                    : $"遭遇{GetEncounterDisplayName(ev)}，共 {battleEnemies.Count} 名敵人！戰鬥開始。")
                 : ev.EncounterIntro;
             Say(intro + " " + BuildBattleStatus(), true);
         }
 
+        private bool TryFindBattleSpawn(int index, HashSet<string> occupied, out int x, out int y)
+        {
+            int width = map?.Width ?? 1;
+            int height = map?.Height ?? 1;
+            int baseX = Math.Clamp(playerX + (playerX < width - 2 ? 1 : -1), 0, Math.Max(0, width - 1));
+            int baseY = playerY;
+            int[] dxs = { 0, 1, -1, 0, 0, 1, 1, -1, -1, 2, -2, 0, 0, 2, 2, -2, -2 };
+            int[] dys = { 0, 0, 0, 1, -1, 1, -1, 1, -1, 0, 0, 2, -2, 1, -1, 1, -1 };
+
+            for (int ring = 0; ring < 4; ring++)
+            {
+                for (int i = 0; i < dxs.Length; i++)
+                {
+                    int nx = Math.Clamp(baseX + dxs[i] + (index % 2 == 0 ? ring : -ring), 0, Math.Max(0, width - 1));
+                    int ny = Math.Clamp(baseY + dys[i] + (index / 2) + (ring % 2 == 0 ? 0 : (i % 2 == 0 ? 1 : -1)), 0, Math.Max(0, height - 1));
+                    string key = $"{nx},{ny}";
+                    if (occupied.Contains(key)) continue;
+                    if (map != null && wallSet.Contains(key)) continue;
+                    x = nx;
+                    y = ny;
+                    return true;
+                }
+            }
+
+            for (int yy = 0; yy < height; yy++)
+            {
+                for (int xx = 0; xx < width; xx++)
+                {
+                    string key = $"{xx},{yy}";
+                    if (occupied.Contains(key)) continue;
+                    if (wallSet.Contains(key)) continue;
+                    x = xx;
+                    y = yy;
+                    return true;
+                }
+            }
+
+            x = playerX;
+            y = playerY;
+            return false;
+        }
+
         private void HandleBattleKey(KeyEventArgs e)
         {
-            if (!inBattle || activeEnemy == null || map == null)
+            if (!inBattle || battleEnemies.Count == 0 || map == null)
             {
                 return;
             }
@@ -740,7 +868,7 @@ namespace AccessibleGridGame
 
         private void TryBattleMovePlayer(Keys key)
         {
-            if (map == null || activeEnemy == null) return;
+            if (map == null || battleEnemies.Count == 0) return;
             DateTime now = DateTime.Now;
             if ((now - battleLastMoveAt).TotalMilliseconds < 120) return;
 
@@ -765,9 +893,10 @@ namespace AccessibleGridGame
                 Say("前面有障礙物。", true);
                 return;
             }
-            if (nx == battleEnemyX && ny == battleEnemyY)
+            BattleEnemy? blocker = GetEnemyAt(nx, ny);
+            if (blocker != null)
             {
-                Say($"{activeEnemy.Name}擋住去路。", true);
+                Say($"{blocker.Def.Name}擋住去路。", true);
                 return;
             }
             if (nx == playerX && ny == playerY)
@@ -783,7 +912,9 @@ namespace AccessibleGridGame
             if ((now - battleLastStatusSpeakAt).TotalMilliseconds > 900)
             {
                 battleLastStatusSpeakAt = now;
-                Say($"位置 {playerX}，{playerY}。距離 {BattleDistance()}。", false);
+                BattleEnemy? target = GetNearestBattleEnemy();
+                string distPart = target == null ? "" : $"距離{target.Def.Name} {BattleDistance(target)}。";
+                Say($"位置 {playerX}，{playerY}。{distPart}", false);
             }
             else
             {
@@ -794,7 +925,7 @@ namespace AccessibleGridGame
 
         private void TickBattle()
         {
-            if (!inBattle || activeEnemy == null || map == null)
+            if (!inBattle || battleEnemies.Count == 0 || map == null)
             {
                 battleTimer.Stop();
                 return;
@@ -804,9 +935,12 @@ namespace AccessibleGridGame
             {
                 battleGuardMsRemaining = Math.Max(0, battleGuardMsRemaining - battleTimer.Interval);
             }
-            if (battleBindMsRemaining > 0)
+            foreach (BattleEnemy enemy in battleEnemies)
             {
-                battleBindMsRemaining = Math.Max(0, battleBindMsRemaining - battleTimer.Interval);
+                if (enemy.BindMsRemaining > 0)
+                {
+                    enemy.BindMsRemaining = Math.Max(0, enemy.BindMsRemaining - battleTimer.Interval);
+                }
             }
             if (battlePlayerMana < battlePlayerMaxMana && rng.NextDouble() < 0.08)
             {
@@ -818,60 +952,70 @@ namespace AccessibleGridGame
 
         private void TickBattleEnemyAI()
         {
-            if (!inBattle || activeEnemy == null || map == null || battleBindMsRemaining > 0)
+            if (!inBattle || map == null || battleEnemies.Count == 0)
             {
                 return;
             }
 
-            int dist = BattleDistance();
-            EnemySkillDef? skill = PickBattleEnemySkill(dist);
-            if (skill != null)
+            // 用快照避免迭代中移除造成問題（擊敗敵人會改清單）。
+            var snapshot = battleEnemies.ToList();
+            foreach (BattleEnemy enemy in snapshot)
             {
-                UseBattleEnemySkill(skill);
-                return;
-            }
+                if (!inBattle) return;
+                if (!battleEnemies.Contains(enemy)) continue;
+                if (enemy.BindMsRemaining > 0) continue;
 
-            DateTime now = DateTime.Now;
-            int moveDelay = Math.Max(220, 520 - (Math.Max(1, activeEnemy.Speed) * 40));
-            if ((now - battleLastEnemyMoveAt).TotalMilliseconds < moveDelay)
-            {
-                return;
-            }
+                int dist = BattleDistance(enemy);
+                EnemySkillDef? skill = PickBattleEnemySkill(enemy, dist);
+                if (skill != null)
+                {
+                    UseBattleEnemySkill(enemy, skill);
+                    if (!inBattle) return;
+                    continue;
+                }
 
-            int dx = playerX - battleEnemyX;
-            int dy = playerY - battleEnemyY;
-            int stepX = 0;
-            int stepY = 0;
-            if (dist > 1)
-            {
-                if (Math.Abs(dx) >= Math.Abs(dy) && dx != 0) stepX = Math.Sign(dx);
-                else if (dy != 0) stepY = Math.Sign(dy);
-            }
+                DateTime now = DateTime.Now;
+                int moveDelay = Math.Max(220, 520 - (Math.Max(1, enemy.Def.Speed) * 40));
+                if ((now - enemy.LastMoveAt).TotalMilliseconds < moveDelay)
+                {
+                    continue;
+                }
 
-            int nx = battleEnemyX + stepX;
-            int ny = battleEnemyY + stepY;
-            if (nx == battleEnemyX && ny == battleEnemyY) return;
-            if (nx < 0 || nx >= map.Width || ny < 0 || ny >= map.Height) return;
-            if (wallSet.Contains($"{nx},{ny}")) return;
-            if (nx == playerX && ny == playerY) return;
+                int dx = playerX - enemy.X;
+                int dy = playerY - enemy.Y;
+                int stepX = 0;
+                int stepY = 0;
+                if (dist > 1)
+                {
+                    if (Math.Abs(dx) >= Math.Abs(dy) && dx != 0) stepX = Math.Sign(dx);
+                    else if (dy != 0) stepY = Math.Sign(dy);
+                }
 
-            battleEnemyX = nx;
-            battleEnemyY = ny;
-            battleLastEnemyMoveAt = now;
-            if (dist <= 2 && (DateTime.Now - battleLastStatusSpeakAt).TotalMilliseconds > 1800)
-            {
-                battleLastStatusSpeakAt = DateTime.Now;
-                Say($"{activeEnemy.Name}逼近，距離 {BattleDistance()}，{BattleDirection()}。", true);
+                int nx = enemy.X + stepX;
+                int ny = enemy.Y + stepY;
+                if (nx == enemy.X && ny == enemy.Y) continue;
+                if (nx < 0 || nx >= map.Width || ny < 0 || ny >= map.Height) continue;
+                if (wallSet.Contains($"{nx},{ny}")) continue;
+                if (nx == playerX && ny == playerY) continue;
+                if (IsBattleCellOccupied(nx, ny, enemy)) continue;
+
+                enemy.X = nx;
+                enemy.Y = ny;
+                enemy.LastMoveAt = now;
+                if (dist <= 2 && (DateTime.Now - battleLastStatusSpeakAt).TotalMilliseconds > 1800)
+                {
+                    battleLastStatusSpeakAt = DateTime.Now;
+                    Say($"{enemy.Def.Name}逼近，距離 {BattleDistance(enemy)}，{BattleDirection(enemy)}。", true);
+                }
             }
         }
 
-        private EnemySkillDef? PickBattleEnemySkill(int dist)
+        private EnemySkillDef? PickBattleEnemySkill(BattleEnemy enemy, int dist)
         {
-            if (activeEnemy == null) return null;
             EnemySkillDef? best = null;
-            foreach (EnemySkillDef skill in activeEnemy.Skills)
+            foreach (EnemySkillDef skill in enemy.Def.Skills)
             {
-                if (dist <= Math.Max(1, skill.Range) && IsBattleEnemySkillReady(skill))
+                if (dist <= Math.Max(1, skill.Range) && IsBattleEnemySkillReady(enemy, skill))
                 {
                     if (best == null || skill.Damage > best.Damage) best = skill;
                 }
@@ -879,41 +1023,39 @@ namespace AccessibleGridGame
             return best;
         }
 
-        private bool IsBattleEnemySkillReady(EnemySkillDef skill)
+        private bool IsBattleEnemySkillReady(BattleEnemy enemy, EnemySkillDef skill)
         {
-            if (activeEnemy == null) return false;
-            string key = activeEnemy.Id + ":" + skill.Id;
-            if (!battleEnemyCooldowns.TryGetValue(key, out DateTime next)) return true;
+            string key = enemy.Def.Id + ":" + skill.Id;
+            if (!enemy.Cooldowns.TryGetValue(key, out DateTime next)) return true;
             return DateTime.Now >= next;
         }
 
-        private void UseBattleEnemySkill(EnemySkillDef skill)
+        private void UseBattleEnemySkill(BattleEnemy enemy, EnemySkillDef skill)
         {
-            if (activeEnemy == null) return;
-            string key = activeEnemy.Id + ":" + skill.Id;
-            battleEnemyCooldowns[key] = DateTime.Now.AddMilliseconds(Math.Max(300, skill.CooldownMs));
+            string key = enemy.Def.Id + ":" + skill.Id;
+            enemy.Cooldowns[key] = DateTime.Now.AddMilliseconds(Math.Max(300, skill.CooldownMs));
             battleSfx.Play(skill.Sfx, skill.SfxVolume ?? 1f);
-            int dist = BattleDistance();
+            int dist = BattleDistance(enemy);
             if (dist > Math.Max(1, skill.Range))
             {
-                Say($"{activeEnemy.Name}使出{skill.Name}，但沒有打中。", true);
+                Say($"{enemy.Def.Name}使出{skill.Name}，但沒有打中。", true);
                 return;
             }
 
             int defense = battlePlayerDefense + (battleGuardMsRemaining > 0 ? 8 : 0);
             int damage = CalcBattleDamage(skill.Damage, defense);
             battlePlayerHp = Math.Max(0, battlePlayerHp - damage);
-            string prefix = string.IsNullOrWhiteSpace(skill.Message) ? $"{activeEnemy.Name}使出{skill.Name}！" : skill.Message;
+            string prefix = string.IsNullOrWhiteSpace(skill.Message) ? $"{enemy.Def.Name}使出{skill.Name}！" : skill.Message;
             Say($"{prefix} 你受到 {damage} 點傷害，剩餘 HP {battlePlayerHp}。", true);
             if (battlePlayerHp <= 0)
             {
-                HandleBattleLose();
+                HandleBattleLose(enemy);
             }
         }
 
         private void UseBattlePlayerSkill(string skillId)
         {
-            if (!inBattle || activeEnemy == null) return;
+            if (!inBattle || battleEnemies.Count == 0) return;
             SkillDef? skill = BattleCatalog.FindSkill(skillId);
             if (skill == null)
             {
@@ -974,7 +1116,7 @@ namespace AccessibleGridGame
                 int ny = playerY;
                 if (nx < 0 || nx >= map.Width || ny < 0 || ny >= map.Height) break;
                 if (wallSet.Contains($"{nx},{ny}")) break;
-                if (nx == battleEnemyX && ny == battleEnemyY) break;
+                if (GetEnemyAt(nx, ny) != null) break;
                 playerX = nx;
                 playerY = ny;
                 moved++;
@@ -985,74 +1127,104 @@ namespace AccessibleGridGame
 
         private void DoBattleBind(SkillDef skill)
         {
-            if (activeEnemy == null) return;
-            int dist = BattleDistance();
+            BattleEnemy? target = GetNearestBattleEnemy();
+            if (target == null) return;
+            int dist = BattleDistance(target);
             if (dist > Math.Max(1, skill.Range))
             {
-                Say($"{skill.Name}失手，距離太遠。距離 {dist}。", true);
+                Say($"{skill.Name}失手，距離太遠。最近的是{target.Def.Name}，距離 {dist}。", true);
                 return;
             }
-            int damage = Math.Max(1, (int)Math.Round(battlePlayerAttack * skill.DamageMultiplier) + skill.FlatDamage - Math.Max(0, activeEnemy.Defense / 3));
-            activeEnemy.Hp = Math.Max(0, activeEnemy.Hp - damage);
-            battleBindMsRemaining = Math.Max(800, skill.BindMs);
-            Say($"{skill.Name}命中！{activeEnemy.Name}受 {damage} 傷並被束縛 {battleBindMsRemaining / 1000.0:0.0} 秒，剩餘 HP {activeEnemy.Hp}。", true);
-            CheckBattleEnemyDefeat();
+            int damage = Math.Max(1, (int)Math.Round(battlePlayerAttack * skill.DamageMultiplier) + skill.FlatDamage - Math.Max(0, target.Def.Defense / 3));
+            target.Def.Hp = Math.Max(0, target.Def.Hp - damage);
+            target.BindMsRemaining = Math.Max(800, skill.BindMs);
+            Say($"{skill.Name}命中！{target.Def.Name}受 {damage} 傷並被束縛 {target.BindMsRemaining / 1000.0:0.0} 秒，剩餘 HP {target.Def.Hp}。", true);
+            CheckBattleEnemyDefeat(target);
         }
 
         private void DoBattleDamage(SkillDef skill)
         {
-            if (activeEnemy == null) return;
-            int dist = BattleDistance();
+            if (battleEnemies.Count == 0) return;
             int range = Math.Max(1, skill.Range);
-            bool canHit = skill.Type switch
+            var targets = new List<BattleEnemy>();
+            foreach (BattleEnemy enemy in battleEnemies)
             {
-                "line" => IsBattleInLine(battleEnemyX, battleEnemyY, range),
-                "melee" => dist <= 1,
-                _ => dist <= range
-            };
-            if (!canHit)
+                int dist = BattleDistance(enemy);
+                bool canHit = skill.Type switch
+                {
+                    "line" => IsBattleInLine(enemy.X, enemy.Y, range),
+                    "melee" => dist <= 1,
+                    _ => dist <= range
+                };
+                if (canHit)
+                {
+                    targets.Add(enemy);
+                }
+            }
+
+            if (targets.Count == 0)
             {
-                Say($"{skill.Name}落空。距離 {dist}，敵人在 {BattleDirection()}。", true);
+                BattleEnemy? nearest = GetNearestBattleEnemy();
+                if (nearest == null) return;
+                Say($"{skill.Name}落空。距離最近的是{nearest.Def.Name}，距離 {BattleDistance(nearest)}，{BattleDirection(nearest)}。", true);
                 return;
             }
+
+            // 自動選最近的目標（無障礙負擔低）；若同距離就取第一個。
+            targets.Sort((a, b) => BattleDistance(a).CompareTo(BattleDistance(b)));
+            BattleEnemy target = targets[0];
 
             int baseDamage = (int)Math.Round(battlePlayerAttack * skill.DamageMultiplier) + skill.FlatDamage;
             if (string.Equals(skill.Id, "basic_slash", StringComparison.OrdinalIgnoreCase) && PlayerInventory.HasItem("flying_sword"))
             {
                 baseDamage += 4;
             }
-            int damage = CalcBattleDamage(baseDamage, activeEnemy.Defense);
-            activeEnemy.Hp = Math.Max(0, activeEnemy.Hp - damage);
+            int damage = CalcBattleDamage(baseDamage, target.Def.Defense);
+            target.Def.Hp = Math.Max(0, target.Def.Hp - damage);
             string extra = string.Equals(skill.Id, "flying_sword", StringComparison.OrdinalIgnoreCase) ? " 飛劍穿空！" : "";
-            Say($"{skill.Name}命中。{activeEnemy.Name}受到 {damage} 點傷害。{extra}{activeEnemy.Name}剩餘 HP {activeEnemy.Hp}。", true);
-            CheckBattleEnemyDefeat();
+            Say($"{skill.Name}命中。{target.Def.Name}受到 {damage} 點傷害。{extra}{target.Def.Name}剩餘 HP {target.Def.Hp}。", true);
+            CheckBattleEnemyDefeat(target);
         }
 
-        private void CheckBattleEnemyDefeat()
+        private void CheckBattleEnemyDefeat(BattleEnemy target)
         {
-            if (activeEnemy != null && activeEnemy.Hp <= 0)
+            if (target.Def.Hp > 0)
             {
-                HandleBattleWin();
+                return;
             }
+
+            string defeatedName = target.Def.Name;
+            battleEnemies.Remove(target);
+            if (battleEnemies.Count <= 0)
+            {
+                HandleBattleWin(defeatedName);
+                return;
+            }
+
+            BattleEnemy? next = GetNearestBattleEnemy();
+            string nextPart = next == null
+                ? ""
+                : $"下一個目標是{next.Def.Name}，距離 {BattleDistance(next)}，{BattleDirection(next)}。";
+            Say($"{defeatedName}倒下了。還剩 {battleEnemies.Count} 個敵人。{nextPart}", true);
         }
 
-        private void HandleBattleWin()
+        private void HandleBattleWin(string? lastEnemyName = null)
         {
-            if (activeBattleEvent == null || activeEnemy == null)
+            if (activeBattleEvent == null)
             {
                 EndBattleToMap("戰鬥結束。", false, false);
                 return;
             }
 
             MapEvent ev = activeBattleEvent;
-            string enemyName = activeEnemy.Name;
             if (ev.RemoveAfterWin)
             {
                 defeatedEncounters.Add(EncounterKey(ev));
                 ProgressChanged?.Invoke();
             }
 
-            string msg = string.IsNullOrWhiteSpace(ev.WinMessage) ? $"你擊敗了{enemyName}。" : ev.WinMessage;
+            string name = !string.IsNullOrWhiteSpace(lastEnemyName) ? lastEnemyName : GetEncounterDisplayName(ev);
+            string msg = string.IsNullOrWhiteSpace(ev.WinMessage) ? $"你擊敗了{name}。" : ev.WinMessage;
             ApplyBattleReward(ev, ref msg);
             EndBattleToMap(msg, true, false);
 
@@ -1069,16 +1241,16 @@ namespace AccessibleGridGame
             }
         }
 
-        private void HandleBattleLose()
+        private void HandleBattleLose(BattleEnemy? attacker)
         {
-            if (activeBattleEvent == null || activeEnemy == null)
+            if (activeBattleEvent == null)
             {
                 EndBattleToMap("你敗下陣來。", false, true);
                 return;
             }
 
             MapEvent ev = activeBattleEvent;
-            string enemyName = activeEnemy.Name;
+            string enemyName = attacker?.Def.Name ?? GetEncounterDisplayName(ev);
             string msg = string.IsNullOrWhiteSpace(ev.LoseMessage) ? $"你被{enemyName}擊敗了。" : ev.LoseMessage;
 
             if (ev.LoseTeleport != null && !string.IsNullOrWhiteSpace(ev.LoseTeleport.Map))
@@ -1093,11 +1265,9 @@ namespace AccessibleGridGame
             battleTimer.Stop();
             inBattle = false;
             activeBattleEvent = null;
-            activeEnemy = null;
+            battleEnemies.Clear();
             battleGuardMsRemaining = 0;
-            battleBindMsRemaining = 0;
             battlePlayerCooldowns.Clear();
-            battleEnemyCooldowns.Clear();
 
             if (map != null)
             {
@@ -1146,11 +1316,9 @@ namespace AccessibleGridGame
             battleTimer.Stop();
             inBattle = false;
             activeBattleEvent = null;
-            activeEnemy = null;
+            battleEnemies.Clear();
             battleGuardMsRemaining = 0;
-            battleBindMsRemaining = 0;
             battlePlayerCooldowns.Clear();
-            battleEnemyCooldowns.Clear();
 
             // 簡單處理：戰敗回起點時補滿（上面也會補），勝利保留當前血量/靈力感覺不在本次MVP範圍，先回滿避免破關卡死。
             if (lost && map != null)
@@ -1167,17 +1335,15 @@ namespace AccessibleGridGame
             Say(message + tail, true);
         }
 
-        private int BattleDistance()
+        private int BattleDistance(BattleEnemy enemy)
         {
-            if (activeEnemy == null) return 999;
-            return Math.Abs(playerX - battleEnemyX) + Math.Abs(playerY - battleEnemyY);
+            return Math.Abs(playerX - enemy.X) + Math.Abs(playerY - enemy.Y);
         }
 
-        private string BattleDirection()
+        private string BattleDirection(BattleEnemy enemy)
         {
-            if (activeEnemy == null) return "";
-            int dx = battleEnemyX - playerX;
-            int dy = battleEnemyY - playerY;
+            int dx = enemy.X - playerX;
+            int dy = enemy.Y - playerY;
             string h = dx > 0 ? "東" : dx < 0 ? "西" : "";
             string v = dy > 0 ? "南" : dy < 0 ? "北" : "";
             string dir = h + v;

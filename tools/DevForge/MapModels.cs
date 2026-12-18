@@ -110,6 +110,10 @@ namespace DevForge
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? EnemyId { get; set; }
 
+        /// <summary>多敵人同場遭遇；有值時優先於 EnemyId（保留 EnemyId 相容舊檔）。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? EnemyIds { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? EncounterMode { get; set; } // auto / optional
 
@@ -172,6 +176,7 @@ namespace DevForge
                 Sfx = Sfx,
                 SfxVolume = SfxVolume,
                 EnemyId = EnemyId,
+                EnemyIds = EnemyIds == null ? null : new List<string>(EnemyIds),
                 EncounterMode = EncounterMode,
                 EncounterType = EncounterType,
                 EncounterIntro = EncounterIntro,

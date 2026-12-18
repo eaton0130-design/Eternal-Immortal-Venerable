@@ -74,7 +74,7 @@ namespace DevForge
             leftPanel.Controls.Add(chapterInfo);
 
             lineInfo = Ui.Label("句子", 28, true);
-            lineList = Ui.ListBox("句子清單", "Enter 編輯，Space 朗讀，Delete 刪除");
+            lineList = Ui.ListBox("句子清單", "Enter 編輯，Space 朗讀，Delete 刪除，Ctrl+V 貼上剪貼簿文字");
             Ui.EnableActivateKey(chapterList, () => lineList.Focus());
             chapterList.KeyDown += (_, e) =>
             {
@@ -573,6 +573,14 @@ namespace DevForge
 
         private void OnLineKeyDown(object? sender, KeyEventArgs e)
         {
+            if (e.Control && e.KeyCode == Keys.V)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                PasteLinesFromClipboard();
+                return;
+            }
+
             if (e.KeyCode == Keys.Enter)
             {
                 e.Handled = true;
@@ -687,6 +695,63 @@ namespace DevForge
         {
             editPanel.Visible = false;
             editingIndex = -1;
+        }
+
+        private void PasteLinesFromClipboard()
+        {
+            JsonArray? array = CurrentArray;
+            if (story == null || array == null)
+            {
+                Host.Announce("請先選一個章節。");
+                return;
+            }
+
+            string text;
+            try
+            {
+                text = Clipboard.ContainsText() ? Clipboard.GetText() : string.Empty;
+            }
+            catch
+            {
+                Host.Announce("讀取剪貼簿失敗。");
+                return;
+            }
+
+            if (string.IsNullOrEmpty(text))
+            {
+                Host.Announce("剪貼簿沒有文字。");
+                return;
+            }
+
+            string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
+            string[] rawLines = normalized.Split('\n');
+            var lines = new List<string>();
+            foreach (string raw in rawLines)
+            {
+                string line = raw.TrimEnd();
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                lines.Add(line);
+            }
+
+            if (lines.Count == 0)
+            {
+                Host.Announce("剪貼簿裡沒有可貼上的句子。");
+                return;
+            }
+
+            int insertAt = lineList.SelectedIndex >= 0 ? lineList.SelectedIndex + 1 : array.Count;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                array.Insert(insertAt + i, JsonValue.Create(lines[i]));
+            }
+
+            MarkDirty();
+            RefreshLines(insertAt + lines.Count - 1);
+            Host.Announce($"已貼上 {lines.Count} 句，記得按 Ctrl+S 儲存。");
         }
 
         private void AddLine()

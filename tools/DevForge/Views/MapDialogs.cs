@@ -416,9 +416,10 @@ namespace DevForge
                 AccessibleName = "地圖戰鬥設定"
             };
 
-            encounter.Controls.Add(Fields.Text("敵人ID（enemies.json）", 16, 22, 210));
-            enemyIdBox = Fields.Input("敵人ID", 16, 46, 210);
-            enemyIdBox.Text = working.EnemyId ?? "";
+            encounter.Controls.Add(Fields.Text("敵人ID（多個用逗號分隔，enemies.json）", 16, 22, 260));
+            enemyIdBox = Fields.Input("敵人ID（多個可用逗號或分號分隔）", 16, 46, 210);
+            enemyIdBox.AccessibleDescription = "可輸入一個或多個敵人ID，用逗號、分號或換行分隔；同場會一起出現";
+            enemyIdBox.Text = FormatEnemyIds(working);
             encounter.Controls.Add(enemyIdBox);
 
             encounter.Controls.Add(Fields.Text("遭遇類型", 240, 22, 120));
@@ -826,7 +827,7 @@ namespace DevForge
             working.UnlockEquipment = equipCheck.Checked;
             working.UnlockSkill = SelectedSkillId(unlockSkillCombo);
 
-            working.EnemyId = EmptyToNull(enemyIdBox.Text);
+            ApplyEnemyIds(working, enemyIdBox.Text);
             working.EncounterType = EmptyToNull(encounterTypeCombo.Text);
             working.EncounterMode = EmptyToNull(encounterModeCombo.Text);
             working.EncounterIntro = EmptyToNull(encounterIntroBox.Text);
@@ -840,6 +841,35 @@ namespace DevForge
             working.RemoveAfterWin = removeAfterWinCheck.Checked;
             Result = working;
             DialogResult = DialogResult.OK;
+        }
+
+        private static string FormatEnemyIds(EventDef ev)
+        {
+            if (ev.EnemyIds != null && ev.EnemyIds.Count > 0)
+            {
+                return string.Join(", ", ev.EnemyIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()));
+            }
+            return ev.EnemyId ?? "";
+        }
+
+        private static void ApplyEnemyIds(EventDef ev, string text)
+        {
+            var ids = new List<string>();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                string[] parts = text.Split(new[] { ',', ';', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (string part in parts)
+                {
+                    string id = part.Trim();
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        ids.Add(id);
+                    }
+                }
+            }
+
+            ev.EnemyIds = ids.Count > 0 ? ids : null;
+            ev.EnemyId = ids.Count > 0 ? ids[0] : null;
         }
 
         private static string? EmptyToNull(string text)

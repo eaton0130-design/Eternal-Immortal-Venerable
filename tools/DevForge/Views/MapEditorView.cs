@@ -972,6 +972,7 @@ namespace DevForge
                    && string.IsNullOrWhiteSpace(ev.UnlockSkill)
                    // A1 戰鬥遭遇也要算內容，否則「只有敵人ID」的刷怪事件會被當成空事件丟掉。
                    && string.IsNullOrWhiteSpace(ev.EnemyId)
+                   && (ev.EnemyIds == null || ev.EnemyIds.Count == 0)
                    && string.IsNullOrWhiteSpace(ev.EncounterMode)
                    && string.IsNullOrWhiteSpace(ev.EncounterType)
                    && string.IsNullOrWhiteSpace(ev.EncounterIntro)
