@@ -1073,7 +1073,7 @@
         "y": 20
       },
       "footstep": "sounds/footstep01.ogg",
-      "music": "music/music_1.mp3",
+      "music": "music/music_3.mp3",
       "walls": [
         {
           "x": 0,
@@ -2069,8 +2069,8 @@
         "x": 1,
         "y": 19
       },
-      "footstep": "sounds/footstep01.ogg",
-      "music": "music/music_1.mp3",
+      "footstep": "sounds/footstep03.ogg",
+      "music": "sounds/forest1.mp3",
       "walls": [
         {
           "x": 0,
@@ -2130,7 +2130,7 @@
         "y": 1
       },
       "footstep": "sounds/footstep01.ogg",
-      "music": "music/music_1.mp3",
+      "music": "music/music_6.mp3",
       "walls": [
         {
           "x": 0,
