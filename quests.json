@@ -1,0 +1,160 @@
+{
+  "main": [
+    {
+      "id": "q01_cage",
+      "title": "神秘牢籠",
+      "description": "在神秘空間探索，找到火柴骷髏牢籠並與它互動，觸發下一段劇情。",
+      "steps": [
+        "跟著第一段劇情來到神秘空間。",
+        "在地圖上找到火柴骷髏牢籠，座標大約是 4,2。",
+        "走到牢籠旁邊按 Enter 互動。"
+      ],
+      "startAfterChapter": "第一段",
+      "completeAfterChapter": "第二段",
+      "hint": "神秘空間，牢籠在 (4,2)。"
+    },
+    {
+      "id": "q02_cabin",
+      "title": "回到木屋",
+      "description": "回到常恆劍宗一帶，在地圖上找到木屋並進去觸發劇情。",
+      "steps": [
+        "從神秘空間回到常恆劍宗。",
+        "在地圖上探索，找到葉凌天的木屋。",
+        "與木屋互動，觸發下一段劇情。"
+      ],
+      "startAfterChapter": "第二段",
+      "completeAfterChapter": "第三段",
+      "hint": "常恆劍宗一帶，尋找木屋或凌虛峰方向。"
+    },
+    {
+      "id": "q03_sword",
+      "title": "桌上的劍",
+      "description": "進入木屋，在桌上拿取一把劍，觸發後續劇情。",
+      "steps": [
+        "按 Enter 與木屋互動，走進屋內。",
+        "找到桌子，座標大約是 (1,1)。",
+        "按 Enter 拿取桌上的劍。"
+      ],
+      "startAfterChapter": "第三段",
+      "completeAfterChapter": "第四段",
+      "hint": "葉凌天的木屋，桌子在 (1,1)。"
+    },
+    {
+      "id": "q04_hall",
+      "title": "前往任務大殿",
+      "description": "離開木屋，前往常恆劍宗的任務大殿。",
+      "steps": [
+        "走出木屋。",
+        "回到常恆劍宗。",
+        "找到任務大殿入口並按 Enter 進入。"
+      ],
+      "startAfterChapter": "第四段",
+      "completeAfterChapter": "第五段",
+      "hint": "常恆劍宗，任務大殿入口在 (10,10) 附近。"
+    },
+    {
+      "id": "q05_counter",
+      "title": "櫃檯前的對話",
+      "description": "走進任務大殿，到櫃檯觸發劇情。",
+      "steps": [
+        "進入任務大殿。",
+        "走到櫃檯附近。",
+        "觸發第五段之後的劇情。"
+      ],
+      "startAfterChapter": "第五段",
+      "completeAfterChapter": "第六段",
+      "hint": "任務大殿內部，跟著提示走到櫃檯。"
+    },
+    {
+      "id": "q06_leave_hall",
+      "title": "離開任務大殿",
+      "description": "從任務大殿走出來，觸發下一段劇情。",
+      "steps": [
+        "在任務大殿內找到出口。",
+        "按 Enter 走出來。",
+        "聽取接下來的劇情。"
+      ],
+      "startAfterChapter": "第六段",
+      "completeAfterChapter": "第七段",
+      "hint": "任務大殿出口在 (1,1) 附近。"
+    },
+    {
+      "id": "q07_sleep",
+      "title": "先睡一覺",
+      "description": "回到常恆劍宗的木屋，躺在床上睡覺觸發劇情。",
+      "steps": [
+        "回到常恆劍宗，找到木屋。",
+        "走進木屋，找到床，座標大約是 (1,2)。",
+        "按 Enter 與床互動。"
+      ],
+      "startAfterChapter": "第七段",
+      "completeAfterChapter": "第八段",
+      "hint": "葉凌天的木屋，床在 (1,2)。"
+    },
+    {
+      "id": "q08_out_cabin",
+      "title": "走出木屋",
+      "description": "從木屋走出來，觸發下一段劇情。",
+      "steps": [
+        "找到木屋門口。",
+        "按 Enter 走出木屋。",
+        "繼續聽取劇情。"
+      ],
+      "startAfterChapter": "第八段",
+      "completeAfterChapter": "第九段",
+      "hint": "葉凌天的木屋，門口在 (2,2) 附近。"
+    },
+    {
+      "id": "q09_gate",
+      "title": "任務大殿前全副武裝的人",
+      "description": "來到任務大殮之前，與全副武裝的顧長淵碰面。",
+      "steps": [
+        "從木屋回到常恆劍宗。",
+        "來到任務大殿前面，座標大約是 (10,11)。",
+        "走過去觸發第十段劇情。"
+      ],
+      "startAfterChapter": "第九段",
+      "completeAfterChapter": "第十段",
+      "hint": "劇情觸發地點在 (10,11) 附近。"
+    },
+    {
+      "id": "q10_spar",
+      "title": "與顧長淵切磋",
+      "description": "在任務大殿前與顧長淵進行一場切磋，打贏之後觸發劇情。",
+      "steps": [
+        "走到任務大殿前。",
+        "打贏顧長淵，領悟劍氣斬。"
+      ],
+      "startAfterChapter": "第十段",
+      "completeAfterChapter": "第十一段",
+      "hint": "常恆劍宗，切磋事件的敵人是顧長淵（陪練）。"
+    },
+    {
+      "id": "q11_northeast",
+      "title": "朝東北出發",
+      "description": "走出山門，朝東北方向前往寒冰園。",
+      "steps": [
+        "找到常恆劍宗的出口。",
+        "按 Enter 走出山門。",
+        "進入八荒大陸常恆劍蹤附近。"
+      ],
+      "startAfterChapter": "第十一段",
+      "completeAfterChapter": "第十二段",
+      "hint": "常恆劍宗出口在 (10,0)。"
+    },
+    {
+      "id": "q12_ice_garden",
+      "title": "寒冰園之路",
+      "description": "沿著山間小路往東北走，抵達寒冰園入口。",
+      "steps": [
+        "從八荒大陸進入山間小路。",
+        "沿小路走到盡頭。",
+        "按 Enter 進入寒冰園入口區域。"
+      ],
+      "startAfterChapter": "第十二段",
+      "completeAfterChapter": "第十三段",
+      "hint": "山間小路出口在 (1,0)。"
+    }
+  ],
+  "side": []
+}

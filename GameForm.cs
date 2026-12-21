@@ -1718,6 +1718,14 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             PlayEventSfx(mapEvent);
+
+            // 自動觸發的章節也要發獎勵，否則寫在事件上的 UnlockSkill 會被劇情吃掉。
+            // 提示先存著，等劇情播完回到地圖再一起念，不要插隊打斷 NVDA。
+            if (ApplyEventReward(mapEvent, out string chapterReward))
+            {
+                pendingRewardMessage = chapterReward;
+            }
+
             StoryRequested?.Invoke(mapEvent.Chapter);
             return true;
         }

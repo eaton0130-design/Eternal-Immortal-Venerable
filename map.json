@@ -337,7 +337,8 @@
         {
           "x": 13,
           "y": 10,
-          "chapter": "第五段",
+          "chapter": "第五段",
+          "unlockSkill": "spirit_guard",
           "autoTrigger": true,
           "sfxVolume": 1,
           "removeAfterWin": true
@@ -612,8 +613,9 @@
         {
           "x": 5,
           "y": 3,
-          "chapter": "第三段",
-          "hint": "葉凌天的木屋",
+          "chapter": "第三段",
+          "hint": "葉凌天的木屋",
+          "unlockSkill": "sword_glide",
           "autoTrigger": true,
           "playedTeleport": {
             "map": "葉凌天的木屋",
@@ -737,7 +739,8 @@
           "chapter": "第二段",
           "hint": "牢籠",
           "playedMessage": "牢籠已經空了，捆妖鎖已在你身上。",
-          "giveItem": "kunyao_lock",
+          "giveItem": "kunyao_lock",
+          "unlockSkill": "kunyao_lock",
           "unlockBag": true,
           "removeAfterWin": true
         }
@@ -836,7 +839,8 @@
           "chapter": "第四段",
           "hint": "桌子",
           "playedMessage": "桌上已經空了，那把劍已經在你身上。",
-          "giveItem": "flying_sword",
+          "giveItem": "flying_sword",
+          "unlockSkill": "flying_sword",
           "unlockEquipment": true,
           "removeAfterWin": true
         },
@@ -1057,7 +1061,8 @@
         {
           "x": 5,
           "y": 5,
-          "chapter": "第六段",
+          "chapter": "第六段",
+          "unlockSkill": "fentan_yijian",
           "autoTrigger": true,
           "sfxVolume": 1,
           "removeAfterWin": true
@@ -2069,7 +2074,7 @@
         "x": 1,
         "y": 19
       },
-      "footstep": "sounds/footstep03.ogg",
+      "footstep": "sounds/footstep04.wav",
       "music": "sounds/forest1.mp3",
       "walls": [
         {

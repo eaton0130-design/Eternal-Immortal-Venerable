@@ -45,6 +45,7 @@ namespace DevForge
         public string StoryMusicPath => Path.Combine(RootDirectory, "story_music.json");
         public string StorySfxPath => Path.Combine(RootDirectory, "story_sfx.json");
         public string MapPath => Path.Combine(RootDirectory, "map.json");
+        public string QuestPath => Path.Combine(RootDirectory, "quests.json");
         public string EnemiesPath => Path.Combine(RootDirectory, "enemies.json");
         public string SkillsPath => Path.Combine(RootDirectory, "skills.json");
         public string GameProjectPath => Path.Combine(RootDirectory, "萬古仙尊.csproj");
@@ -400,6 +401,39 @@ namespace DevForge
         public bool SaveSkills(SkillCatalogFile data, out string? error)
         {
             return SaveBattleCatalog(SkillsPath, data, out error);
+        }
+
+        // ---------- 任務 ----------
+
+        public QuestCatalogFile? LoadQuests(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(QuestPath))
+                {
+                    error = "找不到 quests.json。";
+                    return null;
+                }
+
+                QuestCatalogFile? file = JsonSerializer.Deserialize<QuestCatalogFile>(
+                    File.ReadAllText(QuestPath), MapOptions);
+                if (file == null)
+                {
+                    error = "quests.json 內容是空的。";
+                }
+                return file;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 quests.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveQuests(QuestCatalogFile data, out string? error)
+        {
+            return SaveBattleCatalog(QuestPath, data, out error);
         }
 
         private bool SaveBattleCatalog<T>(string path, T data, out string? error)

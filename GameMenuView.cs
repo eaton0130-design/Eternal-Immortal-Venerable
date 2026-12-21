@@ -14,7 +14,7 @@ namespace AccessibleGridGame
         private readonly Label lblNotice;
         private int focusedIndex;
 
-        /// <summary>0=角色資訊，1=背包，2=裝備，3=技能，4=儲存進度。</summary>
+        /// <summary>0=角色資訊，1=背包，2=裝備，3=技能，4=任務，5=儲存進度。</summary>
         public event Action<int>? ItemSelected;
         public event Action? SaveRequested;
         public event Action? BackRequested;
@@ -31,14 +31,15 @@ namespace AccessibleGridGame
             lblTitle.TabIndex = 0;
             this.Controls.Add(lblTitle);
 
-            string[] labels = { "角色資訊(&C)", "背包(&B)", "裝備(&E)", "技能(&S)", "儲存進度(&A)" };
-            string[] accessibleNames = { "角色資訊", "背包", "裝備", "技能", "儲存進度" };
+            string[] labels = { "角色資訊(&C)", "背包(&B)", "裝備(&E)", "技能(&S)", "任務(&Q)", "儲存進度(&A)" };
+            string[] accessibleNames = { "角色資訊", "背包", "裝備", "技能", "任務", "儲存進度" };
             string[] descriptions =
             {
                 "按下 Enter 查看葉凌天的姓名、境界、等級與各項數值",
                 "按下 Enter 查看背包",
                 "按下 Enter 查看裝備",
-                "按下 Enter 查看技能（尚未開放）",
+                "按下 Enter 查看已領悟的技能與數值",
+                "按下 Enter 查看主線與支線任務；進度由已播劇情自動推算",
                 "按下 Enter 立即儲存目前位置與劇情進度"
             };
 
@@ -62,7 +63,7 @@ namespace AccessibleGridGame
                 btn.Click += (_, _) =>
                 {
                     UiSounds.Configure();
-                    if (index == 4)
+                    if (index == 5)
                     {
                         SaveRequested?.Invoke();
                     }
@@ -78,7 +79,7 @@ namespace AccessibleGridGame
 
             lblNotice = new Label();
             lblNotice.Text = "";
-            lblNotice.Location = new Point(30, 280);
+            lblNotice.Location = new Point(30, 330);
             lblNotice.MaximumSize = new Size(500, 0);
             lblNotice.AutoSize = true;
             lblNotice.Font = new Font("微軟正黑體", 10);

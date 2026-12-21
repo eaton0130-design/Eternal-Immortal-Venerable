@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace AccessibleGridGame
 {
     /// <summary>
-    /// 技能畫面（F1 選單 -> 技能）。列出目前已解鎖技能，顯示說明與數值。
+    /// 技能畫面（F1 選單 -> 技能）。列出全部技能並標明是否已領悟，顯示說明與數值。
     /// 只讀，不另開視窗；Esc 返回遊戲選單。
     /// </summary>
     public class SkillsView : UserControl
@@ -31,8 +31,8 @@ namespace AccessibleGridGame
             this.Controls.Add(lblTitle);
 
             lstSkills = new ListBox();
-            lstSkills.AccessibleName = "已解鎖技能清單";
-            lstSkills.AccessibleDescription = "上下鍵選擇技能，會朗讀技能說明與數值。Esc 返回遊戲選單。";
+            lstSkills.AccessibleName = "技能清單";
+            lstSkills.AccessibleDescription = "上下鍵選擇技能，會朗讀是否已領悟、技能說明與數值。Esc 返回遊戲選單。";
             lstSkills.Font = new Font("微軟正黑體", 12, FontStyle.Regular);
             lstSkills.Location = new Point(30, 65);
             lstSkills.Size = new Size(320, 260);
@@ -82,23 +82,19 @@ namespace AccessibleGridGame
             lstSkills.Items.Clear();
             shownSkills.Clear();
 
-            // 顯示「目前解鎖了哪些技能」：明確解鎖，或不需道具的基礎/劇情招式（本來就會），
-            // 或需要道具且已持有道具的技能。
+            // 全部列出並標狀態：玩家才知道還有哪些招可以慢慢領悟。
             foreach (SkillDef skill in BattleCatalog.Skills.Skills)
             {
-                if (IsLearned(skill))
-                {
-                    shownSkills.Add(skill);
-                    lstSkills.Items.Add(skill.Name);
-                }
+                shownSkills.Add(skill);
+                lstSkills.Items.Add($"{skill.Name}（{(IsLearned(skill) ? "已領悟" : "未領悟")}）");
             }
 
             lstSkills.EndUpdate();
 
             if (shownSkills.Count == 0)
             {
-                lblDetail.Text = "你目前還沒有解鎖任何技能。";
-                ScreenReader.Speak("技能。你目前還沒有解鎖任何技能。按 Esc 返回遊戲選單。", true);
+                lblDetail.Text = "目前沒有技能資料。";
+                ScreenReader.Speak("技能。目前沒有技能資料。按 Esc 返回遊戲選單。", true);
                 return;
             }
 
@@ -106,29 +102,15 @@ namespace AccessibleGridGame
             // SelectedIndexChanged 會更新詳細並朗讀
         }
 
-        /// <summary>技能是否算「已學會/已解鎖」可在選單顯示。</summary>
+        /// <summary>是否已領悟。道具只是附加條件，拿了飛劍不等於領悟御劍飛擊。</summary>
         public static bool IsLearned(SkillDef skill)
         {
-            if (skill == null) return false;
-
-            // 明確解鎖（事件/存檔）
-            if (PlayerSkills.IsExplicitlyUnlocked(skill.Id))
-            {
-                return true;
-            }
-
-            // 不需要道具的技能視為已學會（基礎招式/劇情預設招式）
-            if (string.IsNullOrWhiteSpace(skill.RequiresItem))
-            {
-                return true;
-            }
-
-            // 需要道具的技能：持有道具也算可用/已解鎖
-            return PlayerInventory.HasItem(skill.RequiresItem);
+            return skill != null && PlayerSkills.IsExplicitlyUnlocked(skill.Id);
         }
 
         /// <summary>
-        /// F1 選單「技能」解鎖條件：只要解鎖了第一個技能（事件明確解鎖）就開放。
+        /// F1 選單「技能」開門條件：起手招永遠在，所以正常情況一律開放；
+        /// 保留檢查只是避免技能表全空時還放玩家進去聽空氣。
         /// </summary>
         public static bool HasAnyLearnedSkill()
         {
@@ -202,7 +184,13 @@ namespace AccessibleGridGame
                 parts.Add($"備註：{skill.UnlockNote}");
             }
 
-            parts.Add($"狀態：{(IsLearned(skill) ? "已解鎖" : "未解鎖")}");
+            bool learned = IsLearned(skill);
+            string state = learned ? "已領悟" : "未領悟";
+            if (learned && !string.IsNullOrWhiteSpace(skill.RequiresItem) && !PlayerInventory.HasItem(skill.RequiresItem))
+            {
+                state += "，缺需求道具";
+            }
+            parts.Add($"狀態：{state}");
             return string.Join("，", parts);
         }
 

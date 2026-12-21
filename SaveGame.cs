@@ -21,7 +21,7 @@ namespace AccessibleGridGame
         public List<string> InventoryItems { get; set; } = new List<string>();
         public string? EquippedItemId { get; set; }
 
-        /// <summary>事件獎勵解鎖的技能 ID；沒有 RequiresItem 的技能不進這個清單也算會。</summary>
+        /// <summary>已領悟的技能 ID；起手招由 PlayerSkills.StarterSkillIds 自動補上。</summary>
         public List<string> UnlockedSkills { get; set; } = new List<string>();
 
         public DateTime SavedAt { get; set; } = DateTime.Now;

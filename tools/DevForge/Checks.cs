@@ -61,6 +61,7 @@ namespace DevForge
                 CheckStory(project, story, results);
                 CheckStoryMusic(project, story, results);
                 CheckStorySfx(project, story, results);
+                CheckQuests(project, story, results);
             }
 
             if (maps != null)
@@ -820,6 +821,89 @@ namespace DevForge
             }
 
             return text.Length <= max ? text : text.Substring(0, max) + "…";
+        }
+
+        private static void CheckQuests(ForgeProject project, JsonObject story, List<CheckResult> results)
+        {
+            if (!File.Exists(project.QuestPath))
+            {
+                results.Add(Warning(project, "找不到 quests.json，F1 任務清單會是空的。", project.QuestPath));
+                return;
+            }
+
+            try
+            {
+                JsonNode? node = JsonNode.Parse(File.ReadAllText(project.QuestPath));
+                if (node is not JsonObject root)
+                {
+                    results.Add(Error(project, "quests.json 最外層必須是物件。", project.QuestPath));
+                    return;
+                }
+
+                var chapters = new HashSet<string>(
+                    story.Select(pair => pair.Key),
+                    StringComparer.Ordinal);
+                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int count = 0;
+
+                foreach (string kind in new[] { "main", "side" })
+                {
+                    if (root[kind] is not JsonArray array)
+                    {
+                        results.Add(Warning(project, $"quests.json 缺少 {kind} 陣列，該類任務不會顯示。", project.QuestPath));
+                        continue;
+                    }
+
+                    foreach (JsonNode? item in array)
+                    {
+                        if (item is not JsonObject quest)
+                        {
+                            results.Add(Error(project, $"quests.json 的 {kind} 裡有不是物件的項目。", project.QuestPath));
+                            continue;
+                        }
+
+                        string id = JsonText(quest, "id");
+                        string title = JsonText(quest, "title");
+                        if (id.Length == 0 || title.Length == 0)
+                        {
+                            results.Add(Error(project, $"quests.json 的 {kind} 有任務缺少 id 或 title。", project.QuestPath));
+                            continue;
+                        }
+
+                        if (!ids.Add(id))
+                        {
+                            results.Add(Error(project, $"quests.json 出現重複任務 ID：{id}。", project.QuestPath));
+                        }
+
+                        foreach (string field in new[] { "startAfterChapter", "completeAfterChapter" })
+                        {
+                            string chapter = JsonText(quest, field);
+                            if (chapter.Length > 0 && !chapters.Contains(chapter))
+                            {
+                                results.Add(Error(project, $"任務「{title}」的 {field} 指向不存在的章節「{chapter}」。", project.QuestPath));
+                            }
+                        }
+
+                        count++;
+                    }
+                }
+
+                results.Add(Info(project, $"quests.json 正常：{count} 個任務。", project.QuestPath));
+            }
+            catch (Exception ex)
+            {
+                results.Add(Error(project, "讀取 quests.json 失敗：" + ex.Message, project.QuestPath));
+            }
+        }
+
+        private static string JsonText(JsonObject obj, string key)
+        {
+            if (obj[key] is JsonValue value && value.TryGetValue<string>(out string? text) && text != null)
+            {
+                return text.Trim();
+            }
+
+            return "";
         }
 
         private static bool InBounds(MapDef map, int x, int y)

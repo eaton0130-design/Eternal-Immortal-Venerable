@@ -158,6 +158,7 @@ namespace AccessibleGridGame
         private readonly BagView bagView;
         private readonly EquipmentView equipmentView;
         private readonly SkillsView skillsView;
+        private readonly QuestView questView;
         private readonly SettingsView settingsView;
         private readonly BattleView battleView;
         private readonly List<UserControl> allViews;
@@ -169,7 +170,7 @@ namespace AccessibleGridGame
         public MainMenuForm()
         {
             this.Text = "八荒大陸";
-            this.Size = new Size(560, 360);
+            this.Size = new Size(600, 480);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.KeyPreview = true;
             this.KeyDown += MainForm_KeyDown;
@@ -183,10 +184,11 @@ namespace AccessibleGridGame
             bagView = new BagView();
             equipmentView = new EquipmentView();
             skillsView = new SkillsView();
+            questView = new QuestView();
             settingsView = new SettingsView();
             battleView = new BattleView();
 
-            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, skillsView, settingsView, battleView };
+            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, skillsView, questView, settingsView, battleView };
 
             menuView.ContinueRequested += ContinueGame;
             menuView.NewGameRequested += StartNewGame;
@@ -209,6 +211,7 @@ namespace AccessibleGridGame
             gameMenuView.SaveRequested += SaveFromGameMenu;
             gameMenuView.BackRequested += ReturnToMap;
             skillsView.BackRequested += ReturnToGameMenu;
+            questView.BackRequested += ReturnToGameMenu;
             characterView.BackRequested += ShowGameMenu;
             bagView.BackRequested += ShowGameMenu;
             bagView.Changed += SaveProgress;
@@ -249,6 +252,10 @@ namespace AccessibleGridGame
             else if (currentView == skillsView)
             {
                 skillsView.HandleKey(e);
+            }
+            else if (currentView == questView)
+            {
+                questView.HandleKey(e);
             }
             else if (currentView == characterView)
             {
@@ -482,6 +489,11 @@ namespace AccessibleGridGame
 
                 SwitchTo(skillsView);
                 skillsView.Activate();
+            }
+            else if (index == 4)
+            {
+                SwitchTo(questView);
+                questView.Activate();
             }
             else
             {
