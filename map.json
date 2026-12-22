@@ -337,9 +337,9 @@
         {
           "x": 13,
           "y": 10,
-          "chapter": "第五段",
-          "unlockSkill": "spirit_guard",
+          "chapter": "第五段",
           "autoTrigger": true,
+          "unlockSkill": "spirit_guard",
           "sfxVolume": 1,
           "removeAfterWin": true
         },
@@ -613,10 +613,10 @@
         {
           "x": 5,
           "y": 3,
-          "chapter": "第三段",
-          "hint": "葉凌天的木屋",
-          "unlockSkill": "sword_glide",
+          "chapter": "第三段",
+          "hint": "葉凌天的木屋",
           "autoTrigger": true,
+          "unlockSkill": "sword_glide",
           "playedTeleport": {
             "map": "葉凌天的木屋",
             "x": 2,
@@ -739,9 +739,9 @@
           "chapter": "第二段",
           "hint": "牢籠",
           "playedMessage": "牢籠已經空了，捆妖鎖已在你身上。",
-          "giveItem": "kunyao_lock",
-          "unlockSkill": "kunyao_lock",
+          "giveItem": "kunyao_lock",
           "unlockBag": true,
+          "unlockSkill": "kunyao_lock",
           "removeAfterWin": true
         }
       ]
@@ -839,9 +839,9 @@
           "chapter": "第四段",
           "hint": "桌子",
           "playedMessage": "桌上已經空了，那把劍已經在你身上。",
-          "giveItem": "flying_sword",
-          "unlockSkill": "flying_sword",
+          "giveItem": "flying_sword",
           "unlockEquipment": true,
+          "unlockSkill": "flying_sword",
           "removeAfterWin": true
         },
         {
@@ -1061,9 +1061,9 @@
         {
           "x": 5,
           "y": 5,
-          "chapter": "第六段",
-          "unlockSkill": "fentan_yijian",
+          "chapter": "第六段",
           "autoTrigger": true,
+          "unlockSkill": "fentan_yijian",
           "sfxVolume": 1,
           "removeAfterWin": true
         }
@@ -2283,7 +2283,16 @@
         }
       ],
       "locations": [],
-      "events": []
+      "events": [
+        {
+          "x": 1,
+          "y": 1,
+          "chapter": "第十三段",
+          "autoTrigger": true,
+          "sfxVolume": 1,
+          "removeAfterWin": true
+        }
+      ]
     }
   ]
 }
