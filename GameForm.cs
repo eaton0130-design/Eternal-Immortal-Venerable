@@ -188,6 +188,8 @@ namespace AccessibleGridGame
         private bool battleFacingRight = true;
         private int battleGuardMsRemaining;
         private readonly Dictionary<string, DateTime> battlePlayerCooldowns = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>本場地圖戰鬥累計擊敗敵人的經驗值，勝利時一次結算（隨機遭遇與固定遭遇共用）。</summary>
+        private int pendingBattleExp;
         private DateTime battleLastMoveAt = DateTime.MinValue;
         private DateTime battleLastStatusSpeakAt = DateTime.MinValue;
 
@@ -746,6 +748,7 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             battleEnemies.Clear();
+            pendingBattleExp = 0;
             activeBattleEvent = ev;
 
             var occupied = new HashSet<string>(StringComparer.Ordinal) { $"{playerX},{playerY}" };
@@ -1226,6 +1229,8 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             string defeatedName = target.Def.Name;
+            int exp = Math.Max(0, target.Def.Exp);
+            pendingBattleExp = (int)Math.Min((long)int.MaxValue, pendingBattleExp + exp);
             battleEnemies.Remove(target);
             if (battleEnemies.Count <= 0)
             {
@@ -1237,13 +1242,15 @@ private static bool IsAutoEncounter(MapEvent ev)
             string nextPart = next == null
                 ? ""
                 : $"下一個目標是{next.Def.Name}，距離 {BattleDistance(next)}，{BattleDirection(next)}。";
-            Say($"{defeatedName}倒下了。還剩 {battleEnemies.Count} 個敵人。{nextPart}", true);
+            string expPart = exp > 0 ? $"獲得 {exp} 點經驗。" : "";
+            Say($"{defeatedName}倒下了。{expPart}還剩 {battleEnemies.Count} 個敵人。{nextPart}", true);
         }
 
         private void HandleBattleWin(string? lastEnemyName = null)
         {
             if (activeBattleEvent == null)
             {
+                pendingBattleExp = 0;
                 EndBattleToMap("戰鬥結束。", false, false);
                 return;
             }
@@ -1257,6 +1264,20 @@ private static bool IsAutoEncounter(MapEvent ev)
 
             string name = !string.IsNullOrWhiteSpace(lastEnemyName) ? lastEnemyName : GetEncounterDisplayName(ev);
             string msg = string.IsNullOrWhiteSpace(ev.WinMessage) ? $"你擊敗了{name}。" : ev.WinMessage;
+            int gainedExp = pendingBattleExp;
+            pendingBattleExp = 0;
+            if (gainedExp > 0)
+            {
+                // 隨機遭遇與固定遭遇都走這裡；純戰鬥模式不進 GameForm，所以不會拿到經驗。
+                PlayerProgress.AddExperience(gainedExp, out int levelsGained);
+                msg += $" 獲得 {gainedExp} 點經驗。";
+                if (levelsGained > 0)
+                {
+                    PlayerState p = PlayerProgress.CurrentState();
+                    msg += $" 升級了！現在 {p.Level} 等，HP {p.Hp}，靈力 {p.Mana}，攻擊 {p.Attack}，防禦 {p.Defense}。";
+                }
+                ProgressChanged?.Invoke();
+            }
             ApplyBattleReward(ev, ref msg);
             EndBattleToMap(msg, true, false);
 
@@ -1298,6 +1319,7 @@ private static bool IsAutoEncounter(MapEvent ev)
             inBattle = false;
             activeBattleEvent = null;
             battleEnemies.Clear();
+            pendingBattleExp = 0;
             battleGuardMsRemaining = 0;
             battlePlayerCooldowns.Clear();
 
@@ -1425,20 +1447,7 @@ private static bool IsAutoEncounter(MapEvent ev)
 
         private static PlayerState LoadBattlePlayer()
         {
-            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "character.json");
-            if (!File.Exists(path)) path = "character.json";
-            if (File.Exists(path))
-            {
-                try
-                {
-                    string json = File.ReadAllText(path);
-                    PlayerState? p = JsonSerializer.Deserialize<PlayerState>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                    if (p != null) return p;
-                }
-                catch { }
-            }
-
-            return new PlayerState { Name = "葉凌天", Realm = "開脈", Level = 1, Hp = 100, Mana = 50, Attack = 20, Defense = 15 };
+            return PlayerProgress.CurrentState();
         }
 
         protected override void Dispose(bool disposing)

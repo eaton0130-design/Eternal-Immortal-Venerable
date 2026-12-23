@@ -26,6 +26,7 @@ namespace DevForge
         private readonly NumericUpDown attackBox;
         private readonly NumericUpDown defenseBox;
         private readonly NumericUpDown speedBox;
+        private readonly NumericUpDown expBox;
         private readonly Label selectedInfo;
 
         private EnemyCatalogFile? catalog;
@@ -118,10 +119,15 @@ namespace DevForge
             speedBox.Width = 78;
             editor.Controls.Add(speedBox);
 
+            editor.Controls.Add(Fields.Text("擊敗經驗值（地圖遭遇生效，純戰鬥模式不給）", 18, 368, 400));
+            expBox = Fields.Number("敵人擊敗經驗值", 18, 392, 0, 999999, 10);
+            expBox.Width = 180;
+            editor.Controls.Add(expBox);
+
             var skillGroup = new GroupBox
             {
                 Text = "招式（上下鍵選擇，Enter 編輯）",
-                Location = new Point(18, 376),
+                Location = new Point(18, 436),
                 Size = new Size(650, 236),
                 Font = Ui.BaseFont,
                 AccessibleName = "敵人招式"
@@ -162,6 +168,7 @@ namespace DevForge
             WireNumber(attackBox);
             WireNumber(defenseBox);
             WireNumber(speedBox);
+            WireNumber(expBox);
 
             body.Controls.Add(editor);
             body.Controls.Add(enemyList);
@@ -290,6 +297,7 @@ namespace DevForge
                 sourceBox.Text = "";
                 titleBox.Text = "";
                 descriptionBox.Text = "";
+                expBox.Value = 10;
                 skillList.Items.Clear();
                 loading = false;
                 return;
@@ -308,6 +316,7 @@ namespace DevForge
             attackBox.Value = Math.Clamp(enemy.Attack, 0, 99999);
             defenseBox.Value = Math.Clamp(enemy.Defense, 0, 99999);
             speedBox.Value = Math.Clamp(enemy.Speed, 0, 99);
+            expBox.Value = Math.Clamp(enemy.Exp, 0, 999999);
 
             skillList.Items.Clear();
             foreach (EnemySkillDef skill in enemy.Skills)
@@ -541,6 +550,7 @@ namespace DevForge
                 else if (box == attackBox) current.Attack = (int)box.Value;
                 else if (box == defenseBox) current.Defense = (int)box.Value;
                 else if (box == speedBox) current.Speed = (int)box.Value;
+                else if (box == expBox) current.Exp = (int)box.Value;
                 MarkDirty();
             };
         }

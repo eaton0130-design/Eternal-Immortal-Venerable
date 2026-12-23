@@ -414,6 +414,17 @@ namespace DevForge
                 enemyCatalog?.Enemies.Select(e => e.Id) ?? Enumerable.Empty<string>(),
                 StringComparer.OrdinalIgnoreCase);
 
+            if (enemyCatalog != null)
+            {
+                foreach (EnemyDef enemy in enemyCatalog.Enemies)
+                {
+                    if (enemy.Exp < 0)
+                    {
+                        results.Add(Error(project, $"敵人「{enemy.Name}」的擊敗經驗值為負數：{enemy.Exp}。", project.EnemiesPath));
+                    }
+                }
+            }
+
             var duplicateNames = maps.Maps
                 .GroupBy(m => m.Name, StringComparer.Ordinal)
                 .Where(g => g.Count() > 1)

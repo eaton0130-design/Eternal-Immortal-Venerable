@@ -60,6 +60,8 @@ namespace DevForge
         public int Attack { get; set; } = 10;
         public int Defense { get; set; }
         public int Speed { get; set; } = 1;
+        /// <summary>擊敗這隻敵人可獲得的經驗值（地圖遭遇生效，純戰鬥模式不給）。</summary>
+        public int Exp { get; set; } = 10;
         public List<EnemySkillDef> Skills { get; set; } = new List<EnemySkillDef>();
 
         [JsonExtensionData]
@@ -80,6 +82,7 @@ namespace DevForge
                 Attack = Attack,
                 Defense = Defense,
                 Speed = Speed,
+                Exp = Exp,
                 Skills = new List<EnemySkillDef>(Skills.ConvertAll(s => s.Clone())),
                 Extra = Extra
             };

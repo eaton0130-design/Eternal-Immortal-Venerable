@@ -18,6 +18,10 @@ namespace AccessibleGridGame
         public int Attack { get; set; } = 10;
         public int Defense { get; set; } = 0;
         public int Speed { get; set; } = 1;
+
+        /// <summary>擊敗這隻敵人可獲得的經驗值（地圖固定／隨機遭遇生效，純戰鬥模式不給）。</summary>
+        public int Exp { get; set; } = 10;
+
         public List<EnemySkillDef> Skills { get; set; } = new List<EnemySkillDef>();
     }
 
@@ -280,6 +284,7 @@ namespace AccessibleGridGame
                 Attack = e.Attack,
                 Defense = e.Defense,
                 Speed = e.Speed <= 0 ? 1 : e.Speed,
+                Exp = Math.Max(0, e.Exp),
                 Skills = e.Skills?.ConvertAll(CloneEnemySkill) ?? new List<EnemySkillDef>()
             };
         }

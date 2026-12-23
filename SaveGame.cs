@@ -24,6 +24,14 @@ namespace AccessibleGridGame
         /// <summary>已領悟的技能 ID；起手招由 PlayerSkills.StarterSkillIds 自動補上。</summary>
         public List<string> UnlockedSkills { get; set; } = new List<string>();
 
+        /// <summary>主角等級、歷程經驗與目前數值；舊存檔沒有這些欄位時會用 character.json 初始。</summary>
+        public int Level { get; set; }
+        public int Experience { get; set; }
+        public int Hp { get; set; }
+        public int Mana { get; set; }
+        public int Attack { get; set; }
+        public int Defense { get; set; }
+
         public DateTime SavedAt { get; set; } = DateTime.Now;
     }
 
@@ -85,6 +93,12 @@ namespace AccessibleGridGame
                     UnlockedSkills = unlockedSkills == null
                         ? PlayerSkills.Export()
                         : new List<string>(unlockedSkills),
+                    Level = PlayerProgress.Level,
+                    Experience = PlayerProgress.Experience,
+                    Hp = PlayerProgress.Hp,
+                    Mana = PlayerProgress.Mana,
+                    Attack = PlayerProgress.Attack,
+                    Defense = PlayerProgress.Defense,
                     SavedAt = DateTime.Now
                 };
 

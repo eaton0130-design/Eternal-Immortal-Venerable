@@ -1,7 +1,5 @@
 using System;
 using System.Drawing;
-using System.IO;
-using System.Text.Json;
 using System.Windows.Forms;
 
 namespace AccessibleGridGame
@@ -39,18 +37,7 @@ namespace AccessibleGridGame
         {
             this.BackColor = SystemColors.Control;
 
-            PlayerState player = LoadPlayer();
-
-            fieldLines = new[]
-            {
-                $"姓名：{player.Name}",
-                $"境界：{player.Realm}",
-                $"等級：{player.Level}",
-                $"HP：{player.Hp}",
-                $"靈力：{player.Mana}",
-                $"攻擊：{player.Attack}",
-                $"防禦：{player.Defense}"
-            };
+            fieldLines = BuildFieldLines();
 
             // 用外觀像文字的 Button，保留原生可聚焦能力給 NVDA
             fieldButtons = new Button[fieldLines.Length];
@@ -84,12 +71,41 @@ namespace AccessibleGridGame
 
         public void Activate()
         {
+            RefreshFields();
             focusedIndex = 0;
             Highlight();
             UpdateHint();
             // 關鍵：把真正的鍵盤焦點放到按鈕上，NVDA 才會進入 focus 模式
             fieldButtons[0].Focus();
             ScreenReader.Speak(fieldLines[0]);
+        }
+
+        /// <summary>每次進角色頁都重讀目前的等級、經驗與屬性，別永遠停在 character.json 的 1 等。</summary>
+        private void RefreshFields()
+        {
+            string[] lines = BuildFieldLines();
+            for (int i = 0; i < fieldButtons.Length && i < lines.Length; i++)
+            {
+                fieldLines[i] = lines[i];
+                fieldButtons[i].Text = lines[i];
+                fieldButtons[i].AccessibleName = lines[i];
+            }
+        }
+
+        private static string[] BuildFieldLines()
+        {
+            PlayerState player = PlayerProgress.CurrentState();
+            return new[]
+            {
+                $"姓名：{player.Name}",
+                $"境界：{player.Realm}",
+                $"等級：{player.Level}",
+                $"HP：{player.Hp}",
+                $"靈力：{player.Mana}",
+                $"攻擊：{player.Attack}",
+                $"防禦：{player.Defense}",
+                $"經驗值：{PlayerProgress.Experience}／{PlayerProgress.ExpNeeded}"
+            };
         }
 
         /// <summary>由唯一的 Form 統一轉送鍵盤事件。</summary>
@@ -134,31 +150,6 @@ namespace AccessibleGridGame
             lblHint.Text = $"操作提示：上下方向鍵切換欄位（目前第 {focusedIndex + 1} 項／共 {fieldLines.Length} 項），Enter 或 Esc 返回選單";
             lblHint.AccessibleName = lblHint.Text;
             lblHint.AccessibleDescription = "目前欄位與操作說明";
-        }
-
-        private static PlayerState LoadPlayer()
-        {
-            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "character.json");
-            if (!File.Exists(path))
-            {
-                path = "character.json";
-            }
-
-            if (!File.Exists(path))
-            {
-                return new PlayerState { Name = "未知", Realm = "未知" };
-            }
-
-            try
-            {
-                string json = File.ReadAllText(path);
-                return JsonSerializer.Deserialize<PlayerState>(json, TeleportEngine.JsonOptions)
-                       ?? new PlayerState { Name = "未知", Realm = "未知" };
-            }
-            catch
-            {
-                return new PlayerState { Name = "未知", Realm = "未知" };
-            }
         }
     }
 }

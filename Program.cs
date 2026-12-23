@@ -379,6 +379,7 @@ namespace AccessibleGridGame
             }
 
             StoryView.RestorePlayedChapters(data.PlayedChapters);
+            PlayerProgress.Restore(data);
             PlayerInventory.Restore(data.BagUnlocked, data.EquipmentUnlocked, data.InventoryItems, data.EquippedItemId);
             PlayerSkills.Restore(data.UnlockedSkills);
             mapView.RestoreDefeatedEncounters(data.DefeatedEncounters);
@@ -399,6 +400,7 @@ namespace AccessibleGridGame
 
             SaveGame.Delete();
             StoryView.ResetPlayedChapters();
+            PlayerProgress.Reset();
             PlayerInventory.Reset();
             PlayerSkills.Reset();
             mapView.ResetProgress();

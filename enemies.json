@@ -10,8 +10,9 @@
       "maxHp": 80,
       "mana": 0,
       "attack": 12,
-      "defense": 4,
-      "speed": 1,
+      "defense": 4,
+      "speed": 1,
+      "exp": 20,
       "skills": [
         {
           "id": "bone_claw",
@@ -49,8 +50,9 @@
       "maxHp": 120,
       "mana": 20,
       "attack": 16,
-      "defense": 6,
-      "speed": 1,
+      "defense": 6,
+      "speed": 1,
+      "exp": 35,
       "skills": [
         {
           "id": "ice_claw",
@@ -77,8 +79,9 @@
       "maxHp": 180,
       "mana": 30,
       "attack": 24,
-      "defense": 8,
-      "speed": 2,
+      "defense": 8,
+      "speed": 2,
+      "exp": 60,
       "skills": [
         {
           "id": "wolf_pounce",
@@ -128,8 +131,9 @@
       "maxHp": 100,
       "mana": 20,
       "attack": 10,
-      "defense": 0,
-      "speed": 1,
+      "defense": 0,
+      "speed": 1,
+      "exp": 15,
       "skills": [
         {
           "id": "knife_slice",
