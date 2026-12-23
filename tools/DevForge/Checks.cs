@@ -579,6 +579,40 @@ namespace DevForge
                     ValidateTeleport(project, maps, map, ev.WinTeleport, $"({ev.X},{ev.Y}) 的 winTeleport", results);
                     ValidateTeleport(project, maps, map, ev.LoseTeleport, $"({ev.X},{ev.Y}) 的 loseTeleport", results);
                 }
+
+                // 隨機遇敵檢查：機率/清單/怪物 ID/權重
+                int randomRate = Math.Clamp(map.RandomEncounterRate, 0, 100);
+                var missingRandom = new List<string>();
+                int badRandom = 0;
+                if (map.RandomEncounters != null)
+                {
+                    foreach (RandomEncounterDef re in map.RandomEncounters)
+                    {
+                        if (re == null) { badRandom++; continue; }
+                        List<string> ids = re.GetEnemyIds();
+                        if (ids.Count == 0) { badRandom++; continue; }
+                        foreach (string id in ids)
+                        {
+                            if (!enemyIds.Contains(id)) missingRandom.Add(id);
+                        }
+                        if (re.Weight < 0) badRandom++;
+                    }
+                }
+
+                if (randomRate > 0 && (map.RandomEncounters == null || !map.RandomEncounters.Any(r => r != null && r.GetEnemyIds().Count > 0)))
+                {
+                    results.Add(Warning(project, $"地圖「{map.Name}」隨機遇敵機率為 {randomRate}% 但沒有有效的隨機遇敵清單。", project.MapPath));
+                }
+
+                if (missingRandom.Count > 0)
+                {
+                    results.Add(Error(project, $"地圖「{map.Name}」的隨機遇敵引用不存在的怪物：{string.Join(", ", missingRandom.Distinct())}。", project.MapPath));
+                }
+
+                if (badRandom > 0)
+                {
+                    results.Add(Warning(project, $"地圖「{map.Name}」有 {badRandom} 筆隨機遇敵資料無效（缺怪物 ID 或權重不合法）。", project.MapPath));
+                }
             }
         }
 

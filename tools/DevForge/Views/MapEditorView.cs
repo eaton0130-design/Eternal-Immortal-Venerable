@@ -418,6 +418,9 @@ namespace DevForge
             builder.AppendLine($"起點：({map.Start.X},{map.Start.Y})");
             builder.AppendLine($"背景音樂：{AudioText(map.Music)}");
             builder.AppendLine($"腳步聲：{AudioText(map.Footstep)}");
+            builder.AppendLine(map.RandomEncounterRate > 0
+                ? $"隨機遇敵：每步 {map.RandomEncounterRate}% ，{map.RandomEncounters.Count} 組"
+                : "隨機遇敵：關閉");
             builder.AppendLine($"牆壁 {map.Walls.Count} 格、地點 {map.Locations.Count} 個、事件 {map.Events.Count} 個");
             builder.AppendLine();
             builder.AppendLine($"游標：({pad.CellX},{pad.CellY})");
@@ -1290,6 +1293,9 @@ namespace DevForge
             map.Music = result.Music;
             map.Footstep = result.Footstep;
 
+            map.RandomEncounterRate = Math.Clamp(result.RandomEncounterRate, 0, 100);
+            map.RandomEncounters = result.RandomEncounters ?? new List<RandomEncounterDef>();
+
             if (result.TrimOutOfBounds)
             {
                 map.Walls.RemoveAll(w => w.X < 0 || w.Y < 0 || w.X >= map.Width || w.Y >= map.Height);
@@ -1321,9 +1327,13 @@ namespace DevForge
             }
 
             string tail = notes.Count > 0 ? string.Join("。", notes) + "。" : "";
+            string randomText = map.RandomEncounterRate > 0
+                ? $"隨機遇敵 {map.RandomEncounterRate}% 共 {map.RandomEncounters.Count} 組。"
+                : "隨機遇敵已關閉。";
             Host.Announce(
                 $"地圖屬性已更新：{map.Name}，{map.Width} 乘 {map.Height}。"
                 + $"音樂：{AudioText(map.Music)}，腳步聲：{AudioText(map.Footstep)}。"
+                + randomText
                 + tail + "記得按 Ctrl+S 儲存。");
         }
 
@@ -1385,9 +1395,13 @@ namespace DevForge
                 return;
             }
 
+            string randomText = map.RandomEncounterRate > 0
+                ? $"隨機遇敵每步 {map.RandomEncounterRate}% 共 {map.RandomEncounters.Count} 組。"
+                : "隨機遇敵已關閉。";
             Host.Announce(
                 $"地圖「{map.Name}」，{map.Width} 乘 {map.Height}，起點 X {map.Start.X}，Y {map.Start.Y}。"
                 + $"音樂：{AudioText(map.Music)}。腳步聲：{AudioText(map.Footstep)}。"
+                + randomText
                 + $"牆壁 {map.Walls.Count} 格，地點 {map.Locations.Count} 個，事件 {map.Events.Count} 個。");
         }
 

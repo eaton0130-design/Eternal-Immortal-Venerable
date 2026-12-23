@@ -24,6 +24,9 @@ namespace AccessibleGridGame
 
         // 每張地圖可指定自己的背景音樂；留空表示這張地圖安靜無聲。
         public string? Music { get; set; }
+
+        public int RandomEncounterRate { get; set; } = 0;
+        public List<RandomEncounterEntry> RandomEncounters { get; set; } = new List<RandomEncounterEntry>();
     }
 
     public class MapPoint
@@ -38,6 +41,32 @@ namespace AccessibleGridGame
         public int Y { get; set; }
         public string Name { get; set; } = "";
         public string Description { get; set; } = "";
+    }
+
+    public class RandomEncounterEntry
+    {
+        public string EnemyId { get; set; } = "";
+        public List<string> EnemyIds { get; set; } = new List<string>();
+        public int Weight { get; set; } = 1;
+        public string EncounterMode { get; set; } = "auto";
+        public string EncounterType { get; set; } = "normal";
+        public string Intro { get; set; } = "";
+
+        public List<string> GetEnemyIds()
+        {
+            var result = new List<string>();
+            if (EnemyIds != null)
+            {
+                foreach (string id in EnemyIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(id))
+                        result.Add(id.Trim());
+                }
+            }
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(EnemyId))
+                result.Add(EnemyId.Trim());
+            return result;
+        }
     }
 
     public class MapEvent
@@ -518,7 +547,10 @@ namespace AccessibleGridGame
             // 自動事件（例如走進木屋/自動遭遇）優先。
             if (!TryAutoTriggerEvent())
             {
-                AnnounceLocation(true);
+                if (!TryRandomEncounter())
+                {
+                    AnnounceLocation(true);
+                }
             }
         }
 
@@ -1731,6 +1763,63 @@ private static bool IsAutoEncounter(MapEvent ev)
         }
 
         /// <summary>章節是否已經播過（含讀檔還原的紀錄）。</summary>
+        /// <summary>
+        /// </summary>
+        private bool TryRandomEncounter()
+        {
+            if (map == null || inBattle)
+                return false;
+
+            if (FindEventAt(playerX, playerY) != null)
+                return false;
+
+            int rate = Math.Clamp(map.RandomEncounterRate, 0, 100);
+            if (rate <= 0 || map.RandomEncounters == null || map.RandomEncounters.Count == 0)
+                return false;
+            if (rng.Next(100) >= rate)
+                return false;
+
+            RandomEncounterEntry? picked = PickRandomEncounter(map.RandomEncounters);
+            if (picked == null)
+                return false;
+            List<string> ids = picked.GetEnemyIds();
+            if (ids.Count == 0)
+                return false;
+
+            var temp = new MapEvent
+            {
+                X = playerX,
+                Y = playerY,
+                EnemyIds = ids,
+                EncounterMode = string.IsNullOrWhiteSpace(picked.EncounterMode) ? "auto" : picked.EncounterMode.Trim(),
+                EncounterType = string.IsNullOrWhiteSpace(picked.EncounterType) ? "normal" : picked.EncounterType.Trim(),
+                EncounterIntro = picked.Intro ?? "",
+                RemoveAfterWin = false
+            };
+            StartMapBattle(temp);
+            return true;
+        }
+
+        private RandomEncounterEntry? PickRandomEncounter(List<RandomEncounterEntry> entries)
+        {
+            var valid = entries.Where(e => e != null && e.GetEnemyIds().Count > 0).ToList();
+            if (valid.Count == 0) return null;
+
+            int total = 0;
+            foreach (RandomEncounterEntry e in valid)
+                total += e.Weight <= 0 ? 1 : e.Weight;
+            if (total <= 0) return valid[0];
+
+            int roll = rng.Next(total);
+            int acc = 0;
+            foreach (RandomEncounterEntry e in valid)
+            {
+                acc += e.Weight <= 0 ? 1 : e.Weight;
+                if (roll < acc) return e;
+            }
+            return valid[valid.Count - 1];
+        }
+
         private static bool HasPlayedChapter(MapEvent mapEvent)
         {
             return !string.IsNullOrWhiteSpace(mapEvent.Chapter)

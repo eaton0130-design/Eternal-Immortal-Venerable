@@ -335,13 +335,25 @@ namespace DevForge
 
         private void SpeakHelp()
         {
-            const string help =
-                "操作說明。Alt 加 1 到 9 或 Alt 加 0 切換前十個模組；Alt Shift 加 1 是敵人編輯，Alt Shift 加 2 是技能編輯，Alt Shift 加 3 是任務編輯。F1 聽說明。F2 重新整理目前模組。"
-                + "F5 建置並啟動遊戲。Shift F5 停止遊戲。Ctrl B 只建置。F6 跑目前選取的測試。"
-                + "F7 發佈單一執行檔。F8 打包成 zip。F9 全專案健檢。Ctrl S 儲存目前編輯。Tab 移動焦點，Enter 執行。"
-                + "地圖編輯額外快捷鍵：Ctrl C 複製事件，Ctrl V 貼上事件，Shift V 切換一次貼一格、貼完自動右移、範圍填滿。"
-                + "工坊啟動時會自動檢查原始碼，有更新就重新打包並重新啟動。";
-            Announce(help);
+            string helpPath = Path.Combine(Project.RootDirectory, "devforge help", "00-總覽與快捷鍵.txt");
+            if (File.Exists(helpPath))
+            {
+                try
+                {
+                    string text = File.ReadAllText(helpPath).Trim();
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        Announce("已開啟工坊說明。詳細 TXT 在專案根目錄 devforge help 資料夾。" + text);
+                        return;
+                    }
+                }
+                catch
+                {
+                    // 讀不到就退回內建簡短提示，至少 F1 不會啞巴。
+                }
+            }
+
+            Announce("找不到 devforge help 說明檔。請確認專案根目錄有 devforge help 資料夾。");
         }
 
         public void Announce(string message)

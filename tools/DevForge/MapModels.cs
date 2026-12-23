@@ -195,6 +195,35 @@ namespace DevForge
         }
     }
 
+    public sealed class RandomEncounterDef
+    {
+        public string? EnemyId { get; set; }
+        public List<string>? EnemyIds { get; set; }
+        public int Weight { get; set; } = 1;
+        public string? EncounterMode { get; set; }
+        public string? EncounterType { get; set; }
+        public string? Intro { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+
+        public List<string> GetEnemyIds()
+        {
+            var result = new List<string>();
+            if (EnemyIds != null)
+            {
+                foreach (string id in EnemyIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(id))
+                        result.Add(id.Trim());
+                }
+            }
+            if (result.Count == 0 && !string.IsNullOrWhiteSpace(EnemyId))
+                result.Add(EnemyId.Trim());
+            return result;
+        }
+    }
+
     public sealed class MapDef
     {
         public string Name { get; set; } = "";
@@ -206,6 +235,11 @@ namespace DevForge
         public List<CellCoord> Walls { get; set; } = new List<CellCoord>();
         public List<LocationDef> Locations { get; set; } = new List<LocationDef>();
         public List<EventDef> Events { get; set; } = new List<EventDef>();
+
+        // 隨機遇敵：每次成功移動後以 RandomEncounterRate% 擲骰，從 RandomEncounters 依權重抽一組開戰。
+        public int RandomEncounterRate { get; set; } = 0;
+        public List<RandomEncounterDef> RandomEncounters { get; set; } = new List<RandomEncounterDef>();
+
 
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Extra { get; set; }

@@ -68,7 +68,7 @@ namespace DevForge
             {
                 Text = "取消(&C)",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(398, 250),
+                Location = new Point(474, 668),
                 Size = new Size(96, 34),
                 Font = Ui.BaseFont,
                 AccessibleName = "取消"
@@ -965,6 +965,8 @@ namespace DevForge
         public int TrimmedLocations { get; set; }
         public int TrimmedEvents { get; set; }
         public bool StartAdjusted { get; set; }
+        public int RandomEncounterRate { get; set; }
+        public List<RandomEncounterDef> RandomEncounters { get; set; } = new List<RandomEncounterDef>();
     }
 
     /// <summary>
@@ -983,6 +985,8 @@ namespace DevForge
         private readonly NumericUpDown startYBox;
         private readonly TextBox musicBox;
         private readonly TextBox footstepBox;
+        private readonly NumericUpDown randomRateBox;
+        private readonly TextBox randomEncountersBox;
 
         private MapPropertiesDialog(MapDef source, IReadOnlyList<string> otherNames, ForgeProject project)
         {
@@ -997,7 +1001,7 @@ namespace DevForge
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(600, 548);
+            ClientSize = new Size(600, 720);
 
             Controls.Add(Fields.Text("地圖名稱（傳送指令靠這個名字找人，改了要順便改傳送）", 16, 8, 560));
             nameBox = Fields.Input("地圖名稱", 16, 32, 520);
@@ -1103,13 +1107,53 @@ namespace DevForge
 
             Controls.Add(audio);
 
+            var randomGroup = new GroupBox
+            {
+                Text = "隨機遇敵",
+                Location = new Point(12, 446),
+                Size = new Size(570, 210),
+                Font = Ui.BaseFont,
+                AccessibleName = "隨機遇敵"
+            };
+
+            randomGroup.Controls.Add(Fields.Text("每步遇敵機率（0-100，0=關閉）", 20, 22, 260));
+            randomRateBox = Fields.Number("隨機遇敵機率", 20, 46, 0, 100, Math.Clamp(source.RandomEncounterRate, 0, 100));
+            randomGroup.Controls.Add(randomRateBox);
+
+            randomGroup.Controls.Add(new Label
+            {
+                Text = "每行一組：敵人ID(多隻用+分隔) | 權重 | auto/optional | normal/boss/story | 開場白",
+                Location = new Point(150, 22),
+                Size = new Size(400, 40),
+                Font = Ui.BaseFont,
+                ForeColor = Color.DimGray
+            });
+
+            randomEncountersBox = new TextBox
+            {
+                Multiline = true,
+                ScrollBars = ScrollBars.Vertical,
+                AcceptsReturn = true,
+                Location = new Point(20, 82),
+                Size = new Size(530, 112),
+                Font = Ui.BaseFont,
+                AccessibleName = "隨機遇敵清單",
+                AccessibleDescription = "每行一組隨機遇敵。格式：敵人ID(多隻用+分隔) | 權重 | auto或optional | normal或boss或story | 開場白。留空代表不設定。"
+            };
+            randomEncountersBox.Text = FormatRandomEncounters(source.RandomEncounters);
+            randomGroup.Controls.Add(randomEncountersBox);
+
+            Controls.Add(randomGroup);
+
+            ClientSize = new Size(600, 720);
+
             var ok = new Button
             {
-                Text = "確定(&O)",
-                Location = new Point(368, 492),
+                Text = "??(&O)",
+                Location = new Point(368, 668),
                 Size = new Size(96, 34),
                 Font = Ui.BaseFont,
-                AccessibleName = "確定"
+                AccessibleName = "??"
             };
             ok.Click += (_, _) => Confirm();
 
@@ -1255,6 +1299,22 @@ namespace DevForge
                 return;
             }
 
+            
+
+            if (!TryParseRandomEncounters(randomEncountersBox.Text, out List<RandomEncounterDef> randomEncounters, out string randomError))
+            {
+                Ui.Info(this, "隨機遇敵格式錯誤", randomError);
+                randomEncountersBox.Focus();
+                return;
+            }
+
+            int randomRate = (int)randomRateBox.Value;
+            if (randomRate > 0 && randomEncounters.Count == 0)
+            {
+                Ui.Info(this, "隨機遇敵清單", "機率大於 0 時，請至少設定一組隨機遇敵；或把機率設回 0。");
+                randomEncountersBox.Focus();
+                return;
+            }
             Result = new MapPropertiesResult
             {
                 Name = name,
@@ -1268,10 +1328,115 @@ namespace DevForge
                 TrimmedWalls = trim ? wallsOut : 0,
                 TrimmedLocations = trim ? locationsOut : 0,
                 TrimmedEvents = trim ? eventsOut : 0,
-                StartAdjusted = adjusted
+                StartAdjusted = adjusted,
+                RandomEncounterRate = randomRate,
+                RandomEncounters = randomEncounters
             };
             DialogResult = DialogResult.OK;
         }
+        private static string FormatRandomEncounters(List<RandomEncounterDef>? entries)
+        {
+            if (entries == null || entries.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var lines = new List<string>();
+            foreach (RandomEncounterDef entry in entries)
+            {
+                if (entry == null) continue;
+                List<string> ids = entry.GetEnemyIds();
+                if (ids.Count == 0) continue;
+                string enemyPart = string.Join("+", ids);
+                int weight = entry.Weight <= 0 ? 1 : entry.Weight;
+                string mode = string.IsNullOrWhiteSpace(entry.EncounterMode) ? "auto" : entry.EncounterMode.Trim();
+                string type = string.IsNullOrWhiteSpace(entry.EncounterType) ? "normal" : entry.EncounterType.Trim();
+                string intro = (entry.Intro ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
+                lines.Add(string.IsNullOrEmpty(intro)
+                    ? $"{enemyPart} | {weight} | {mode} | {type}"
+                    : $"{enemyPart} | {weight} | {mode} | {type} | {intro}");
+            }
+            return string.Join(Environment.NewLine, lines);
+        }
+
+        private static bool TryParseRandomEncounters(string text, out List<RandomEncounterDef> result, out string error)
+        {
+            result = new List<RandomEncounterDef>();
+            error = string.Empty;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return true;
+            }
+
+            string[] lines = text.Replace("\r\n", "\n").Split('\n');
+            int lineNo = 0;
+            foreach (string raw in lines)
+            {
+                lineNo++;
+                string line = (raw ?? string.Empty).Trim();
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                string[] parts = line.Split('|');
+                string enemyPart = parts.Length > 0 ? parts[0].Trim() : "";
+                List<string> enemyIds = ParseEnemyIds(enemyPart);
+                if (enemyIds.Count == 0)
+                {
+                    error = $"第 {lineNo} 行：請填入敵人 ID。格式：敵人ID(多隻用+分隔) | 權重 | auto/optional | normal/boss/story | 開場白";
+                    return false;
+                }
+
+                int weight = 1;
+                if (parts.Length > 1 && !string.IsNullOrWhiteSpace(parts[1]))
+                {
+                    if (!int.TryParse(parts[1].Trim(), out weight) || weight <= 0)
+                    {
+                        error = $"第 {lineNo} 行：權重必須是大於 0 的整數。";
+                        return false;
+                    }
+                }
+
+                string mode = parts.Length > 2 ? parts[2].Trim() : "auto";
+                string type = parts.Length > 3 ? parts[3].Trim() : "normal";
+                string intro = parts.Length > 4 ? string.Join("|", parts.Skip(4)).Trim() : "";
+
+                result.Add(new RandomEncounterDef
+                {
+                    EnemyIds = enemyIds,
+                    EnemyId = enemyIds.Count == 1 ? enemyIds[0] : null,
+                    Weight = weight,
+                    EncounterMode = string.IsNullOrWhiteSpace(mode) ? "auto" : mode,
+                    EncounterType = string.IsNullOrWhiteSpace(type) ? "normal" : type,
+                    Intro = intro
+                });
+            }
+
+            return true;
+        }
+
+        private static List<string> ParseEnemyIds(string text)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return result;
+            }
+
+            string[] parts = text.Split(new[] { '+', ',', '?', ';', '?', '?', ' ' , '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in parts)
+            {
+                string id = raw.Trim();
+                if (id.Length == 0) continue;
+                if (!result.Contains(id, StringComparer.Ordinal))
+                {
+                    result.Add(id);
+                }
+            }
+            return result;
+        }
+
 
         private bool ConfirmExists(string? relativePath, string label, TextBox box)
         {
