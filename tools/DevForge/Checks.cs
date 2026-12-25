@@ -54,19 +54,29 @@ namespace DevForge
             }
 
             JsonObject? story = LoadStory(project, results);
+            JsonObject? sideStory = LoadSideStory(project, results);
             MapFile? maps = LoadMaps(project, results);
+            Dictionary<string, DialogueDef>? dialogues = LoadDialogues(project, results);
+            var storyFlags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectDeclaredFlags(story, storyFlags);
+            CollectDeclaredFlags(sideStory, storyFlags);
 
             if (story != null)
             {
-                CheckStory(project, story, results);
+                CheckStory(project, story, results, false, storyFlags);
+                if (sideStory != null && sideStory.Count > 0)
+                {
+                    CheckStory(project, sideStory, results, true, storyFlags);
+                }
                 CheckStoryMusic(project, story, results);
                 CheckStorySfx(project, story, results);
-                CheckQuests(project, story, results);
+                CheckQuests(project, story, sideStory, dialogues, results);
+                CheckDialogues(project, dialogues, results);
             }
 
             if (maps != null)
             {
-                CheckMaps(project, maps, story, results);
+                CheckMaps(project, maps, story, dialogues, results);
                 CheckMediaFiles(project, maps, results);
             }
 
@@ -102,6 +112,22 @@ namespace DevForge
             return story;
         }
 
+        private static JsonObject? LoadSideStory(ForgeProject project, List<CheckResult> results)
+        {
+            JsonObject? sideStory = project.LoadSideStory(out string? error);
+            if (error != null)
+            {
+                results.Add(Error(project, error, project.SideStoryPath));
+            }
+            else if (sideStory != null)
+            {
+                int lines = sideStory.Sum(pair => pair.Value is JsonArray array ? array.Count : 0);
+                results.Add(Info(project, $"side_story.json 正常：{sideStory.Count} 章、{lines} 句。", project.SideStoryPath));
+            }
+
+            return sideStory;
+        }
+
         private static MapFile? LoadMaps(ForgeProject project, List<CheckResult> results)
         {
             MapFile? maps = project.LoadMaps(out string? error);
@@ -117,22 +143,50 @@ namespace DevForge
             return maps;
         }
 
-        private static void CheckStory(ForgeProject project, JsonObject story, List<CheckResult> results)
+        private static Dictionary<string, DialogueDef>? LoadDialogues(ForgeProject project, List<CheckResult> results)
         {
+            Dictionary<string, DialogueDef>? dialogues = project.LoadDialogues(out string? error);
+            if (error != null)
+            {
+                results.Add(Error(project, error, project.DialoguePath));
+                return null;
+            }
+
+            if (dialogues != null)
+            {
+                int lines = dialogues.Values.Sum(d => d.Lines.Count);
+                results.Add(Info(project, $"dialogues.json 正常：{dialogues.Count} 組對話、{lines} 句。", project.DialoguePath));
+            }
+
+            return dialogues;
+        }
+
+        private static void CheckStory(
+            ForgeProject project,
+            JsonObject story,
+            List<CheckResult> results,
+            bool sideStory = false,
+            HashSet<string>? allDeclaredFlags = null)
+        {
+            string fileName = sideStory ? "side_story.json" : "story.json";
+            string filePath = sideStory ? project.SideStoryPath : project.StoryPath;
             if (story.Count == 0)
             {
-                results.Add(Error(project, "story.json 沒有任何章節。", project.StoryPath));
+                results.Add(Error(project, $"{fileName} 沒有任何章節。", filePath));
                 return;
             }
 
             int emptyChapters = 0;
+            var choiceIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var referencedFlags = new List<(string Flag, string Where)>();
+            allDeclaredFlags ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (KeyValuePair<string, JsonNode?> pair in story)
             {
                 string chapter = pair.Key;
                 if (pair.Value is not JsonArray array)
                 {
-                    results.Add(Error(project, $"章節「{chapter}」的值不是陣列。", project.StoryPath));
+                    results.Add(Error(project, $"章節「{chapter}」的值不是陣列。", filePath));
                     continue;
                 }
 
@@ -141,7 +195,7 @@ namespace DevForge
                     results.Add(Warning(
                         project,
                         $"章節「{chapter}」是空的，遊戲會顯示「劇情尚未撰寫」。如果只是佔位，建議在章節名稱後面加「（未撰寫）」，免得玩家以為劇情壞了。",
-                        project.StoryPath));
+                        filePath));
                     emptyChapters++;
                     continue;
                 }
@@ -160,7 +214,7 @@ namespace DevForge
                         seenPlain = true;
                         if (string.IsNullOrWhiteSpace(plain))
                         {
-                            results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句是空字串。", project.StoryPath));
+                            results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句是空字串。", filePath));
                         }
 
                         continue;
@@ -168,7 +222,7 @@ namespace DevForge
 
                     if (entry is not JsonObject obj)
                     {
-                        results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句格式無法辨識（既不是字串也不是物件）。", project.StoryPath));
+                        results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句格式無法辨識（既不是字串也不是物件）。", filePath));
                         continue;
                     }
 
@@ -178,23 +232,38 @@ namespace DevForge
                         continue;
                     }
 
+                    if (obj["choice"] is JsonObject || obj.ContainsKey("ifFlag"))
+                    {
+                        ValidateChoiceStructure(
+                            project,
+                            filePath,
+                            chapter,
+                            $"第 {lineNumber} 個步驟",
+                            obj,
+                            choiceIds,
+                            referencedFlags,
+                            results);
+                        seenPlain = true;
+                        continue;
+                    }
+
                     if (obj["text"] is not JsonValue)
                     {
-                        results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句缺少 text 欄位。", project.StoryPath));
+                        results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句缺少 text 欄位。", filePath));
                         continue;
                     }
 
                     bool hasVoice = obj["voice"] is JsonValue;
                     if (hasVoice)
                     {
-                        if (!string.Equals(chapter, "第一段", StringComparison.Ordinal))
+                        if (!sideStory && !string.Equals(chapter, "第一段", StringComparison.Ordinal))
                         {
-                            results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句有配音，但配音政策只允許第一段開場。", project.StoryPath));
+                            results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句有配音，但配音政策只允許第一段開場。", filePath));
                         }
-                        else if (seenPlain && !warnedVoiceOrder)
+                        else if (!sideStory && seenPlain && !warnedVoiceOrder)
                         {
                             warnedVoiceOrder = true;
-                            results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句之後才出現配音，開場配音應該集中在最前面。", project.StoryPath));
+                            results.Add(Warning(project, $"「{chapter}」第 {lineNumber} 句之後才出現配音，開場配音應該集中在最前面。", filePath));
                         }
                     }
                     else
@@ -205,13 +274,21 @@ namespace DevForge
 
                 if (teleports > 1)
                 {
-                    results.Add(Warning(project, $"「{chapter}」有 {teleports} 個傳送指令，遊戲只會採用最後一個。", project.StoryPath));
+                    results.Add(Warning(project, $"「{chapter}」有 {teleports} 個傳送指令，遊戲只會採用最後一個。", filePath));
+                }
+            }
+
+            foreach ((string flag, string where) in referencedFlags)
+            {
+                if (!allDeclaredFlags.Contains(flag))
+                {
+                    results.Add(Error(project, $"{where} 使用了未由任何選項設定的旗標「{flag}」。", filePath));
                 }
             }
 
             if (emptyChapters > 0)
             {
-                results.Add(Info(project, $"story.json 有 {emptyChapters} 個空章節，發佈前記得補內容或標成佔位。", project.StoryPath));
+                results.Add(Info(project, $"{fileName} 有 {emptyChapters} 個空章節，發佈前記得補內容或標成佔位。", filePath));
             }
         }
 
@@ -219,6 +296,197 @@ namespace DevForge
         /// 劇情配樂健檢：章節是否存在、音樂檔在不在、音量是否 0～1、
         /// startAt／stopAt 是否真的找得到句子。找不到標記時遊戲會退回合理預設，所以是警告不是錯誤。
         /// </summary>
+        private static void CollectDeclaredFlags(JsonNode? node, HashSet<string> flags)
+        {
+            if (node is JsonObject obj)
+            {
+                if (obj["choice"] is JsonObject choice && choice["options"] is JsonArray options)
+                {
+                    foreach (JsonNode? optionNode in options)
+                    {
+                        if (optionNode is JsonObject option && option["setFlags"] is JsonArray setFlags)
+                        {
+                            foreach (JsonNode? flagNode in setFlags)
+                            {
+                                string? flag = TryReadString(flagNode);
+                                if (!string.IsNullOrWhiteSpace(flag)) flags.Add(flag.Trim());
+                            }
+                        }
+                    }
+                }
+
+                foreach (KeyValuePair<string, JsonNode?> pair in obj)
+                {
+                    CollectDeclaredFlags(pair.Value, flags);
+                }
+            }
+            else if (node is JsonArray array)
+            {
+                foreach (JsonNode? item in array)
+                {
+                    CollectDeclaredFlags(item, flags);
+                }
+            }
+        }
+
+        private static string? TryReadString(JsonNode? node)
+        {
+            try
+            {
+                return node?.GetValue<string>();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void ValidateChoiceStructure(
+            ForgeProject project,
+            string filePath,
+            string chapter,
+            string where,
+            JsonObject entry,
+            HashSet<string> choiceIds,
+            List<(string Flag, string Where)> referencedFlags,
+            List<CheckResult> results)
+        {
+            if (entry["choice"] is JsonObject choice)
+            {
+                string id = TryReadString(choice["id"])?.Trim() ?? "";
+                string prompt = TryReadString(choice["prompt"])?.Trim() ?? "";
+                string choiceWhere = $"「{chapter}」{where} 的選項";
+                if (id.Length == 0)
+                {
+                    results.Add(Error(project, choiceWhere + "缺少 id。", filePath));
+                }
+                else if (!choiceIds.Add(id))
+                {
+                    results.Add(Error(project, choiceWhere + $"的 id「{id}」重複。", filePath));
+                }
+                if (prompt.Length == 0)
+                {
+                    results.Add(Error(project, choiceWhere + "缺少 prompt 問題文字。", filePath));
+                }
+
+                if (choice["options"] is not JsonArray options)
+                {
+                    results.Add(Error(project, choiceWhere + "缺少 options 陣列。", filePath));
+                    return;
+                }
+                if (options.Count < 2 || options.Count > 4)
+                {
+                    results.Add(Error(project, choiceWhere + $"有 {options.Count} 個選項；必須是 2 到 4 個。", filePath));
+                }
+
+                var optionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < options.Count; i++)
+                {
+                    if (options[i] is not JsonObject option)
+                    {
+                        results.Add(Error(project, choiceWhere + $"第 {i + 1} 個選項不是物件。", filePath));
+                        continue;
+                    }
+
+                    string optionId = TryReadString(option["id"])?.Trim() ?? "";
+                    string optionText = TryReadString(option["text"])?.Trim() ?? "";
+                    string optionWhere = choiceWhere + $"的第 {i + 1} 個選項";
+                    if (optionId.Length == 0 || !optionIds.Add(optionId))
+                    {
+                        results.Add(Error(project, optionWhere + "的 id 未填或重複。", filePath));
+                    }
+                    if (optionText.Length == 0)
+                    {
+                        results.Add(Error(project, optionWhere + "缺少 text 選項文字。", filePath));
+                    }
+                    if (option["result"] is not JsonArray result)
+                    {
+                        results.Add(Error(project, optionWhere + "缺少 result 結果陣列。", filePath));
+                    }
+                    else
+                    {
+                        if (result.Count == 0 && (option["setFlags"] as JsonArray)?.Count is not > 0)
+                        {
+                            results.Add(Warning(project, optionWhere + "沒有結果文字或旗標效果。", filePath));
+                        }
+                        for (int resultIndex = 0; resultIndex < result.Count; resultIndex++)
+                        {
+                            if (result[resultIndex] is JsonObject nested
+                                && (nested["choice"] is JsonObject || nested.ContainsKey("ifFlag")))
+                            {
+                                ValidateChoiceStructure(project, filePath, chapter,
+                                    where + $"選項 {i + 1} 結果 {resultIndex + 1}", nested, choiceIds, referencedFlags, results);
+                            }
+                        }
+                    }
+
+                    if (option["setFlags"] is JsonArray setFlags)
+                    {
+                        for (int flagIndex = 0; flagIndex < setFlags.Count; flagIndex++)
+                        {
+                            if (string.IsNullOrWhiteSpace(TryReadString(setFlags[flagIndex])))
+                            {
+                                results.Add(Error(project, optionWhere + $"的 setFlags 第 {flagIndex + 1} 項不是有效文字。", filePath));
+                            }
+                        }
+                    }
+                    else if (option["setFlags"] != null)
+                    {
+                        results.Add(Error(project, optionWhere + "的 setFlags 必須是陣列。", filePath));
+                    }
+                }
+                return;
+            }
+
+            if (entry.ContainsKey("ifFlag"))
+            {
+                string flag = TryReadString(entry["ifFlag"])?.Trim() ?? "";
+                string conditionWhere = $"「{chapter}」{where} 的 ifFlag 條件";
+                if (flag.Length == 0)
+                {
+                    results.Add(Error(project, conditionWhere + "缺少旗標名稱。", filePath));
+                }
+                else
+                {
+                    referencedFlags.Add((flag, conditionWhere));
+                }
+
+                if (entry["then"] is not JsonArray thenEntries || thenEntries.Count == 0)
+                {
+                    results.Add(Error(project, conditionWhere + "需要至少一個 then 步驟。", filePath));
+                }
+                else
+                {
+                    for (int i = 0; i < thenEntries.Count; i++)
+                    {
+                        if (thenEntries[i] is JsonObject nested
+                            && (nested["choice"] is JsonObject || nested.ContainsKey("ifFlag")))
+                        {
+                            ValidateChoiceStructure(project, filePath, chapter,
+                                where + $" then {i + 1}", nested, choiceIds, referencedFlags, results);
+                        }
+                    }
+                }
+
+                if (entry["else"] != null && entry["else"] is not JsonArray)
+                {
+                    results.Add(Error(project, conditionWhere + "的 else 必須是陣列。", filePath));
+                }
+                if (entry["else"] is JsonArray elseEntries)
+                {
+                    for (int i = 0; i < elseEntries.Count; i++)
+                    {
+                        if (elseEntries[i] is JsonObject nested
+                            && (nested["choice"] is JsonObject || nested.ContainsKey("ifFlag")))
+                        {
+                            ValidateChoiceStructure(project, filePath, chapter,
+                                where + $" else {i + 1}", nested, choiceIds, referencedFlags, results);
+                        }
+                    }
+                }
+            }
+        }
+
         private static void CheckStoryMusic(ForgeProject project, JsonObject story, List<CheckResult> results)
         {
             if (!File.Exists(project.StoryMusicPath))
@@ -398,7 +666,12 @@ namespace DevForge
             results.Add(Info(project, $"story_sfx.json 正常：{cues} 筆句子音效。", project.StorySfxPath));
         }
 
-        private static void CheckMaps(ForgeProject project, MapFile maps, JsonObject? story, List<CheckResult> results)
+        private static void CheckMaps(
+            ForgeProject project,
+            MapFile maps,
+            JsonObject? story,
+            Dictionary<string, DialogueDef>? dialogues,
+            List<CheckResult> results)
         {
             HashSet<string> chapterNames = story == null
                 ? new HashSet<string>(StringComparer.Ordinal)
@@ -413,6 +686,15 @@ namespace DevForge
             HashSet<string> enemyIds = new HashSet<string>(
                 enemyCatalog?.Enemies.Select(e => e.Id) ?? Enumerable.Empty<string>(),
                 StringComparer.OrdinalIgnoreCase);
+            HashSet<string> dialogueIds = new HashSet<string>(
+                dialogues?.Keys ?? Enumerable.Empty<string>(),
+                StringComparer.Ordinal);
+            QuestCatalogFile? questCatalog = project.LoadQuests(out _);
+            Dictionary<string, QuestDef> sideQuests = (questCatalog?.Side ?? new List<QuestDef>())
+                .Where(q => !string.IsNullOrWhiteSpace(q.Id))
+                .GroupBy(q => q.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var eventObjectiveQuestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             if (enemyCatalog != null)
             {
@@ -512,6 +794,28 @@ namespace DevForge
                         results.Add(Error(project, $"地圖「{map.Name}」的事件 ({ev.X},{ev.Y}) 位在牆上，玩家永遠踩不到。", project.MapPath));
                     }
 
+                    if (!string.IsNullOrWhiteSpace(ev.QuestObjectiveQuestId))
+                    {
+                        eventObjectiveQuestIds.Add(ev.QuestObjectiveQuestId);
+                        if (!sideQuests.TryGetValue(ev.QuestObjectiveQuestId, out QuestDef? objectiveQuest))
+                        {
+                            results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 的事件目標引用不存在的支線任務「{ev.QuestObjectiveQuestId}」。", project.MapPath));
+                        }
+                        else if (!string.Equals(objectiveQuest.SideQuestType, "event_return", StringComparison.OrdinalIgnoreCase)
+                                 && !string.Equals(objectiveQuest.SideQuestType, "item_return", StringComparison.OrdinalIgnoreCase))
+                        {
+                            results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 綁定的支線任務「{objectiveQuest.Title}」不是事件目標類型（event_return／item_return）。", project.MapPath));
+                        }
+                        else if (string.Equals(objectiveQuest.SideQuestType, "item_return", StringComparison.OrdinalIgnoreCase)
+                                 && !string.IsNullOrWhiteSpace(objectiveQuest.RequiredItemId)
+                                 && !string.Equals(ev.GiveItem, objectiveQuest.RequiredItemId, StringComparison.OrdinalIgnoreCase)
+                                 && !string.Equals(ev.WinGiveItem, objectiveQuest.RequiredItemId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // 玩家得從這個事件拿到任務物品；事件不給的話任務永遠卡在「待交付」。
+                            results.Add(Error(project, $"地圖「{map.Name}」({ev.X},{ev.Y}) 綁定的支線任務「{objectiveQuest.Title}」需要物品「{objectiveQuest.RequiredItemId}」，但事件的獲得道具／勝利獎勵都沒給它。", project.MapPath));
+                        }
+                    }
+
                     if (!string.IsNullOrWhiteSpace(ev.Chapter))
                     {
                         if (story != null && !chapterNames.Contains(ev.Chapter!))
@@ -558,6 +862,7 @@ namespace DevForge
                     // 與 MapEditorView.IsEmptyEvent 同步： battles 遭遇、音效也算「有做事」。
                     // 故意不檢查 RemoveAfterWin：它預設是 true，加進來會讓所有事件都被當成非空。
                     if (string.IsNullOrWhiteSpace(ev.Chapter)
+                        && string.IsNullOrWhiteSpace(ev.QuestObjectiveQuestId)
                         && string.IsNullOrWhiteSpace(ev.Message)
                         && ev.Teleport == null
                         && ev.PlayedTeleport == null
@@ -589,6 +894,109 @@ namespace DevForge
                     ValidateTeleport(project, maps, map, ev.PlayedTeleport, $"({ev.X},{ev.Y}) 的 playedTeleport", results);
                     ValidateTeleport(project, maps, map, ev.WinTeleport, $"({ev.X},{ev.Y}) 的 winTeleport", results);
                     ValidateTeleport(project, maps, map, ev.LoseTeleport, $"({ev.X},{ev.Y}) 的 loseTeleport", results);
+                }
+
+                // NPC 檢查：座標、名稱、下拉互動類型與對應引用
+                var duplicateNpcs = map.Npcs?
+                    .GroupBy(n => (n.X, n.Y))
+                    .Where(g => g.Count() > 1);
+                if (duplicateNpcs != null)
+                {
+                    foreach (var group in duplicateNpcs)
+                    {
+                        results.Add(Warning(project, $"地圖「{map.Name}」在 ({group.Key.X},{group.Key.Y}) 有多個 NPC，遊戲只會顯示第一個。", project.MapPath));
+                    }
+                }
+
+                var defeatedNpcKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (NpcDef npc in map.Npcs ?? Enumerable.Empty<NpcDef>())
+                {
+                    string label = $"地圖「{map.Name}」的 NPC「{npc.Name}」({npc.X},{npc.Y})";
+                    if (!InBounds(map, npc.X, npc.Y))
+                    {
+                        results.Add(Error(project, label + " 在地圖外。", project.MapPath));
+                        continue;
+                    }
+
+                    if (map.IsWall(npc.X, npc.Y))
+                    {
+                        results.Add(Error(project, label + " 位在牆上，玩家永遠走不到。", project.MapPath));
+                    }
+
+                    if (string.IsNullOrWhiteSpace(npc.Name))
+                    {
+                        results.Add(Error(project, $"地圖「{map.Name}」({npc.X},{npc.Y}) 的 NPC 沒有名稱。", project.MapPath));
+                    }
+
+                    if (map.EventAt(npc.X, npc.Y) != null)
+                    {
+                        results.Add(Warning(project, label + " 與事件同格，按下 Enter 時事件優先，這個 NPC 不會被觸發。", project.MapPath));
+                    }
+
+                    switch (npc.ActionType)
+                    {
+                        case "chapter":
+                            if (string.IsNullOrWhiteSpace(npc.Chapter))
+                            {
+                                results.Add(Error(project, label + " 沒有從下拉選擇劇情章節。", project.MapPath));
+                            }
+                            else if (story != null && !chapterNames.Contains(npc.Chapter))
+                            {
+                                results.Add(Error(project, label + $" 引用不存在的章節「{npc.Chapter}」。", project.MapPath));
+                            }
+                            break;
+
+                        case "dialogue":
+                            if (string.IsNullOrWhiteSpace(npc.DialogueId))
+                            {
+                                results.Add(Error(project, label + " 沒有從下拉選擇一般對話。", project.MapPath));
+                            }
+                            else if (!dialogueIds.Contains(npc.DialogueId))
+                            {
+                                results.Add(Error(project, label + $" 引用不存在的對話「{npc.DialogueId}」。", project.MapPath));
+                            }
+                            break;
+
+                        case "side_quest":
+                            if (string.IsNullOrWhiteSpace(npc.QuestId) || !sideQuests.TryGetValue(npc.QuestId, out QuestDef? boundQuest))
+                            {
+                                results.Add(Error(project, label + $" 引用不存在的支線任務「{npc.QuestId}」。", project.MapPath));
+                            }
+                            else if (string.Equals(boundQuest.SideQuestType, "item_return", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (string.IsNullOrWhiteSpace(npc.MissingItemDialogueId))
+                                {
+                                    results.Add(Error(project, label + "綁定的任務需要物品，但沒有設定「物品不足時的 NPC 回應」。", project.MapPath));
+                                }
+                                else if (!dialogueIds.Contains(npc.MissingItemDialogueId))
+                                {
+                                    results.Add(Error(project, label + $"的物品不足回應引用不存在的對話「{npc.MissingItemDialogueId}」。", project.MapPath));
+                                }
+                            }
+                            break;
+
+                        case "challenge_unlimited":
+                        case "challenge_once":
+                            if (string.IsNullOrWhiteSpace(npc.EnemyId))
+                            {
+                                results.Add(Error(project, label + " 沒有從下拉選擇挑戰敵人。", project.MapPath));
+                            }
+                            else if (!enemyIds.Contains(npc.EnemyId))
+                            {
+                                results.Add(Error(project, label + $" 引用不存在的敵人「{npc.EnemyId}」。", project.MapPath));
+                            }
+
+                            if (npc.ActionType == "challenge_once"
+                                && !defeatedNpcKeys.Add($"{map.Name}:{npc.Name}:{npc.X},{npc.Y}"))
+                            {
+                                results.Add(Warning(project, label + " 的一次性挑戰存檔鍵與其他 NPC 重複，可能一起被標記打敗。", project.MapPath));
+                            }
+                            break;
+
+                        default:
+                            results.Add(Error(project, label + $" 的互動類型「{npc.ActionType}」無效，請用工作坊下拉重新選擇。", project.MapPath));
+                            break;
+                    }
                 }
 
                 // 隨機遇敵檢查：機率/清單/怪物 ID/權重
@@ -623,6 +1031,16 @@ namespace DevForge
                 if (badRandom > 0)
                 {
                     results.Add(Warning(project, $"地圖「{map.Name}」有 {badRandom} 筆隨機遇敵資料無效（缺怪物 ID 或權重不合法）。", project.MapPath));
+                }
+            }
+
+            foreach (QuestDef quest in sideQuests.Values)
+            {
+                if ((string.Equals(quest.SideQuestType, "event_return", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(quest.SideQuestType, "item_return", StringComparison.OrdinalIgnoreCase))
+                    && !eventObjectiveQuestIds.Contains(quest.Id))
+                {
+                    results.Add(Error(project, $"支線任務「{quest.Title}」是 {quest.SideQuestType} 類型，但沒有任何地圖事件綁定它。", project.QuestPath));
                 }
             }
         }
@@ -868,8 +1286,19 @@ namespace DevForge
             return text.Length <= max ? text : text.Substring(0, max) + "…";
         }
 
-        private static void CheckQuests(ForgeProject project, JsonObject story, List<CheckResult> results)
+        private static void CheckQuests(
+            ForgeProject project,
+            JsonObject story,
+            JsonObject? sideStory,
+            Dictionary<string, DialogueDef>? dialogues,
+            List<CheckResult> results)
         {
+            HashSet<string> sideChapterNames = new HashSet<string>(
+                sideStory?.Select(pair => pair.Key) ?? Enumerable.Empty<string>(),
+                StringComparer.Ordinal);
+            HashSet<string> dialogueIds = new HashSet<string>(
+                dialogues?.Keys ?? Enumerable.Empty<string>(),
+                StringComparer.Ordinal);
             if (!File.Exists(project.QuestPath))
             {
                 results.Add(Warning(project, "找不到 quests.json，F1 任務清單會是空的。", project.QuestPath));
@@ -929,6 +1358,60 @@ namespace DevForge
                             }
                         }
 
+                        if (kind == "side")
+                        {
+                            string flow = JsonText(quest, "sideQuestType");
+                            if (flow.Length == 0) flow = "talk";
+                            string startSideStory = JsonText(quest, "startSideStory");
+                            string turnInSideStory = JsonText(quest, "turnInSideStory");
+                            if (startSideStory.Length == 0 || !sideChapterNames.Contains(startSideStory))
+                            {
+                                results.Add(Error(project, $"支線任務「{title}」的 startSideStory 未設定或不存在於 side_story.json。", project.QuestPath));
+                            }
+
+                            if (flow != "talk" && flow != "event_return" && flow != "battle_return" && flow != "item_return")
+                            {
+                                results.Add(Error(project, $"支線任務「{title}」的 sideQuestType「{flow}」無效。", project.QuestPath));
+                            }
+                            else if (flow != "talk" && (turnInSideStory.Length == 0 || !sideChapterNames.Contains(turnInSideStory)))
+                            {
+                                results.Add(Error(project, $"支線任務「{title}」的 turnInSideStory 未設定或不存在於 side_story.json。", project.QuestPath));
+                            }
+
+                            if (flow == "battle_return")
+                            {
+                                string enemyId = JsonText(quest, "challengeEnemyId");
+                                EnemyCatalogFile? enemies = project.LoadEnemies(out _);
+                                if (enemyId.Length == 0 || enemies == null
+                                    || !enemies.Enemies.Any(e => string.Equals(e.Id, enemyId, StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    results.Add(Error(project, $"支線任務「{title}」的 challengeEnemyId「{enemyId}」不存在於 enemies.json。", project.QuestPath));
+                                }
+                            }
+
+                            if (flow == "item_return")
+                            {
+                                string requiredItemId = JsonText(quest, "requiredItemId");
+                                Dictionary<string, string> itemOptions = project.LoadItemOptions(out _);
+                                if (requiredItemId.Length == 0
+                                    || !itemOptions.Values.Contains(requiredItemId, StringComparer.OrdinalIgnoreCase))
+                                {
+                                    results.Add(Error(project, $"支線任務「{title}」的 requiredItemId「{requiredItemId}」未設定或不存在於 items.json。", project.QuestPath));
+                                }
+                            }
+                        }
+
+                        string dialogueId = JsonText(quest, "completeAfterDialogue");
+                        if (dialogueId.Length > 0 && !dialogueIds.Contains(dialogueId))
+                        {
+                            results.Add(Error(project, $"任務「{title}」的 completeAfterDialogue 指向不存在的對話「{dialogueId}」。", project.QuestPath));
+                        }
+
+                        if (quest["exp"] is JsonValue expValue && expValue.TryGetValue<int>(out int exp) && exp < 0)
+                        {
+                            results.Add(Error(project, $"任務「{title}」的完成經驗值為負數：{exp}。", project.QuestPath));
+                        }
+
                         count++;
                     }
                 }
@@ -938,6 +1421,78 @@ namespace DevForge
             catch (Exception ex)
             {
                 results.Add(Error(project, "讀取 quests.json 失敗：" + ex.Message, project.QuestPath));
+            }
+        }
+
+        private static void CheckDialogues(
+            ForgeProject project,
+            Dictionary<string, DialogueDef>? dialogues,
+            List<CheckResult> results)
+        {
+            if (dialogues == null || dialogues.Count == 0)
+            {
+                return;
+            }
+
+            var allQuestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var sideQuestIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                JsonNode? node = JsonNode.Parse(File.ReadAllText(project.QuestPath));
+                if (node is JsonObject root)
+                {
+                    foreach (string kind in new[] { "main", "side" })
+                    {
+                        if (root[kind] is not JsonArray array)
+                        {
+                            continue;
+                        }
+
+                        foreach (JsonNode? item in array)
+                        {
+                            if (item is JsonObject quest)
+                            {
+                                string id = JsonText(quest, "id");
+                                if (id.Length > 0)
+                                {
+                                    allQuestIds.Add(id);
+                                    if (kind == "side")
+                                    {
+                                        sideQuestIds.Add(id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // quests.json 的錯誤已由 CheckQuests 回報，這裡只做對話引用檢查。
+            }
+
+            foreach (var pair in dialogues)
+            {
+                DialogueDef def = pair.Value;
+                if (def.Lines.Count == 0)
+                {
+                    results.Add(Warning(project, $"對話「{pair.Key}」沒有任何台詞。", project.DialoguePath));
+                }
+
+                string questId = (def.QuestId ?? "").Trim();
+                if (questId.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!allQuestIds.Contains(questId))
+                {
+                    results.Add(Error(project, $"對話「{pair.Key}」綁定的任務「{questId}」不存在。", project.DialoguePath));
+                }
+                else if (!sideQuestIds.Contains(questId))
+                {
+                    results.Add(Warning(project, $"對話「{pair.Key}」綁定的是主線任務「{questId}」，不是 side 支線任務。", project.DialoguePath));
+                }
             }
         }
 

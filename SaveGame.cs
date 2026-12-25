@@ -32,6 +32,22 @@ namespace AccessibleGridGame
         public int Attack { get; set; }
         public int Defense { get; set; }
 
+        /// <summary>已結算過完成經驗的任務 ID，避免劇情重播或反覆開任務頁時重複領。</summary>
+        public List<string> ClaimedQuestIds { get; set; } = new List<string>();
+
+        /// <summary>已講完的 NPC 支線對話 ID（用來判定支線任務完成）。</summary>
+        public List<string> PlayedDialogueIds { get; set; } = new List<string>();
+
+        /// <summary>已打敗過的一次性 NPC 挑戰，讀檔後不能重刷經驗。</summary>
+        public List<string> DefeatedNpcIds { get; set; } = new List<string>();
+
+        public List<string> StartedSideQuestIds { get; set; } = new List<string>();
+        public List<string> SideQuestObjectiveIds { get; set; } = new List<string>();
+        public List<string> CompletedSideQuestIds { get; set; } = new List<string>();
+        public List<string> PlayedSideChapters { get; set; } = new List<string>();
+        public Dictionary<string, string> StoryChoices { get; set; } = new Dictionary<string, string>();
+        public List<string> StoryFlags { get; set; } = new List<string>();
+
         public DateTime SavedAt { get; set; } = DateTime.Now;
     }
 
@@ -72,7 +88,9 @@ namespace AccessibleGridGame
             int y,
             IEnumerable<string> playedChapters,
             IEnumerable<string> defeatedEncounters,
-            IEnumerable<string>? unlockedSkills = null)
+            IEnumerable<string>? unlockedSkills = null,
+            IEnumerable<string>? defeatedNpcIds = null,
+            IEnumerable<string>? playedSideChapters = null)
         {
             string tempPath = SavePath + ".tmp";
 
@@ -99,6 +117,19 @@ namespace AccessibleGridGame
                     Mana = PlayerProgress.Mana,
                     Attack = PlayerProgress.Attack,
                     Defense = PlayerProgress.Defense,
+                    ClaimedQuestIds = new List<string>(QuestRewards.ClaimedIds),
+                    PlayedDialogueIds = new List<string>(DialogueProgress.PlayedIds),
+                    DefeatedNpcIds = defeatedNpcIds == null
+                        ? new List<string>()
+                        : new List<string>(defeatedNpcIds),
+                    StartedSideQuestIds = new List<string>(SideQuestProgress.StartedIds),
+                    SideQuestObjectiveIds = new List<string>(SideQuestProgress.ObjectiveIds),
+                    CompletedSideQuestIds = new List<string>(SideQuestProgress.CompletedIds),
+                    PlayedSideChapters = playedSideChapters == null
+                        ? new List<string>()
+                        : new List<string>(playedSideChapters),
+                    StoryChoices = new Dictionary<string, string>(StoryDecisionState.Choices, StringComparer.OrdinalIgnoreCase),
+                    StoryFlags = new List<string>(StoryDecisionState.Flags),
                     SavedAt = DateTime.Now
                 };
 
@@ -155,6 +186,15 @@ namespace AccessibleGridGame
                 loaded.DefeatedEncounters ??= new List<string>();
                 loaded.InventoryItems ??= new List<string>();
                 loaded.UnlockedSkills ??= new List<string>();
+                loaded.ClaimedQuestIds ??= new List<string>();
+                loaded.PlayedDialogueIds ??= new List<string>();
+                loaded.DefeatedNpcIds ??= new List<string>();
+                loaded.StartedSideQuestIds ??= new List<string>();
+                loaded.SideQuestObjectiveIds ??= new List<string>();
+                loaded.CompletedSideQuestIds ??= new List<string>();
+                loaded.PlayedSideChapters ??= new List<string>();
+                loaded.StoryChoices ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                loaded.StoryFlags ??= new List<string>();
                 data = loaded;
                 return true;
             }

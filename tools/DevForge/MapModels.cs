@@ -73,12 +73,58 @@ namespace DevForge
         }
     }
 
+    /// <summary>地圖 NPC：互動類型由工坊下拉選擇，資料與遊戲端 GameForm.cs 的 MapNpc 對齊。</summary>
+    public sealed class NpcDef
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; } = "";
+        public string? Description { get; set; }
+        public string ActionType { get; set; } = "chapter";
+        public string? Chapter { get; set; }
+        public string? DialogueId { get; set; }
+        public string? EnemyId { get; set; }
+        public string? Intro { get; set; }
+        public string? WinMessage { get; set; }
+        public string? QuestId { get; set; }
+        public string? MissingItemDialogueId { get; set; }
+
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Extra { get; set; }
+
+        public NpcDef Clone()
+        {
+            return new NpcDef
+            {
+                X = X,
+                Y = Y,
+                Name = Name,
+                Description = Description,
+                ActionType = ActionType,
+                Chapter = Chapter,
+                DialogueId = DialogueId,
+                EnemyId = EnemyId,
+                Intro = Intro,
+                WinMessage = WinMessage,
+                QuestId = QuestId,
+                MissingItemDialogueId = MissingItemDialogueId,
+                Extra = Extra
+            };
+        }
+
+        public override string ToString() => $"{Name}（{X},{Y}）";
+    }
+
     public sealed class EventDef
     {
         public int X { get; set; }
         public int Y { get; set; }
         public string? Chapter { get; set; }
         public string? Hint { get; set; }
+
+        /// <summary>觸發事件時推進的支線任務 ID；event_return 與 item_return 類型使用。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? QuestObjectiveQuestId { get; set; }
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool AutoTrigger { get; set; }
@@ -153,6 +199,10 @@ namespace DevForge
 
         public bool RemoveAfterWin { get; set; } = true;
 
+        /// <summary>NPC 無限切磋用：打贏不結算敵人經驗值。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool SuppressExp { get; set; }
+
         [JsonExtensionData]
         public Dictionary<string, JsonElement>? Extra { get; set; }
 
@@ -164,6 +214,7 @@ namespace DevForge
                 Y = Y,
                 Chapter = Chapter,
                 Hint = Hint,
+                QuestObjectiveQuestId = QuestObjectiveQuestId,
                 AutoTrigger = AutoTrigger,
                 Message = Message,
                 PlayedMessage = PlayedMessage,
@@ -190,6 +241,7 @@ namespace DevForge
                 WinTeleport = WinTeleport?.Clone(),
                 LoseTeleport = LoseTeleport?.Clone(),
                 RemoveAfterWin = RemoveAfterWin,
+                SuppressExp = SuppressExp,
                 Extra = Extra
             };
         }
@@ -236,6 +288,10 @@ namespace DevForge
         public List<LocationDef> Locations { get; set; } = new List<LocationDef>();
         public List<EventDef> Events { get; set; } = new List<EventDef>();
 
+        /// <summary>NPC 清單；只在有放 NPC 的地圖才寫進 map.json，避免把舊地圖全部洗一遍。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<NpcDef>? Npcs { get; set; }
+
         // 隨機遇敵：每次成功移動後以 RandomEncounterRate% 擲骰，從 RandomEncounters 依權重抽一組開戰。
         public int RandomEncounterRate { get; set; } = 0;
         public List<RandomEncounterDef> RandomEncounters { get; set; } = new List<RandomEncounterDef>();
@@ -257,6 +313,11 @@ namespace DevForge
         public LocationDef? LocationAt(int x, int y)
         {
             return Locations.Find(l => l.X == x && l.Y == y);
+        }
+
+        public NpcDef? NpcAt(int x, int y)
+        {
+            return Npcs?.Find(n => n.X == x && n.Y == y);
         }
 
         public override string ToString()

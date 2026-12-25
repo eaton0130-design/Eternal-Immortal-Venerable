@@ -30,6 +30,16 @@
     <None Update="map.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- NPC 支線對話表：跟地圖與任務一起進輸出目錄 -->
+    <None Update="dialogues.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <!-- 支線劇情與主線 story.json 分檔，互不污染章節順序與進度 -->
+    <None Update="side_story.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
     <!-- 任務表：主線與未來的支線都放這裡，進度由已播章節推算 -->
     <None Update="quests.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

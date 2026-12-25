@@ -13,6 +13,9 @@ Alt + 1～9   直接跳到第 1～9 個模組
 Alt + 0      第十個模組（戰鬥音效）
 Alt+Shift+1  敵人編輯（第十一個模組）
 Alt+Shift+2  技能編輯（第十二個模組）
+Alt+Shift+3  任務編輯（第十三個模組）
+Alt+Shift+4  對話編輯（第十四個模組）
+Alt+Shift+5  支線劇情編輯（第十五個模組，side_story.json）
 F1           聽操作說明（NVDA 會念一整段，別怕）
 F2           重新整理目前模組（會問要不要放棄未存變更）
 F5           建置並啟動遊戲
@@ -28,11 +31,11 @@ Enter        執行／確認
 Esc          取消／返回
 
 
-■ 十二個模組（Alt + 數字直達）
+■ 十五個模組（Alt + 數字直達）
 ----------------------------------------
 Alt+1  首頁健檢        看錯誤、警告、資訊；F9 可隨時重跑
 Alt+2  劇情編輯        改 story.json 的句子、傳送、配樂
-Alt+3  地圖編輯        改 map.json 的格子、牆、事件、地點
+Alt+3  地圖編輯        改 map.json 的格子、牆、事件、地點、NPC
 Alt+4  語音工坊        配音綁定與試聽（不做語音生成）
 Alt+5  測試跑車        開真的遊戲 exe 送按鍵、驗存檔
 Alt+6  建置發佈        建置、F7 發佈、F8 打包
@@ -42,6 +45,9 @@ Alt+9  角色編輯        改 character.json 的七個數值
 Alt+0  戰鬥音效        改技能與敵招的音效路徑、音量倍率
 Alt+Shift+1  敵人編輯  改 enemies.json 的數值與招式，可新增敵人
 Alt+Shift+2  技能編輯  改 skills.json 的技能與快捷欄，可新增技能
+Alt+Shift+3  任務編輯  改 quests.json 的任務、完成章節、完成經驗
+Alt+Shift+4  對話編輯  改 dialogues.json 的一般閒聊
+Alt+Shift+5  支線劇情編輯  改 side_story.json 的 NPC 任務劇情
 
 
 ■ 敵人編輯專用（Alt+Shift+1）
@@ -74,13 +80,20 @@ F2          放棄未存變更，重讀 skills.json
 ■ 劇情編輯專用（Alt+2）
 ----------------------------------------
 上下鍵      選章節／句子
-Enter       在章節上＝跳到句子；在句子上＝編輯
-Space       用 NVDA 念出目前句子
-Delete      刪除目前句子
+Enter       在章節上＝跳到步驟；在步驟上＝編輯文字／選項／旗標條件
+Space       用 NVDA 念出目前步驟或選項摘要
+插入選項    在目前位置插入 2～4 個分支，結果播完接回共同劇情
+插入旗標條件 依 setFlags 旗標設定 then／else 劇情
+Delete      刪除目前步驟
 B           開啟目前章節的「配樂」對話框
 S           開啟目前章節的「音效」對話框（哪一句播哪個音效）
 Ctrl+Enter  在編輯框裡套用修改
 Esc         取消編輯
+
+  選項設定最多四個分支；每項可寫多句結果和 setFlags 旗標。
+  後續步驟用 ifFlag 設定 then／else 劇情；玩家的選擇和旗標會存進存檔，新遊戲清空。
+  遊戲中上下鍵移動、Enter 確認，數字鍵 1～4 直選，R 重聽。
+  詳細 JSON 範例與測試說明見 devforge help\15-劇情選項與旗標.txt。
 
   【劇情配樂小抄】
   想讓音樂「整段劇情都播」→ 開始句、結束句兩格都留空。
@@ -97,6 +110,7 @@ Esc         取消編輯
 方向鍵      移動游標
 W           切換牆壁
 E           編輯事件（觸發方式用下拉選：踩到自動／按 Enter）
+N           編輯 NPC（互動類型、劇情章節、支線對話、挑戰敵人全用下拉選）
 Ctrl+C      複製目前事件到剪貼簿（會清掉一次性劇情鉤子，方便刷怪）
 Ctrl+V      依目前模式貼上事件
 Shift+V     切換貼上模式（一次貼一格／貼完自動右移／範圍填滿）
@@ -132,8 +146,28 @@ I           播報目前地圖完整資訊
   「戰鬥勝利時解鎖的技能」→ 打贏這格的怪才解鎖，可與勝利後劇情同時用。
   下拉的選項直接來自 skills.json；工坊剛新增的技能不用重開就能選。
   解鎖狀態存進 save.json，新遊戲會清空。純戰鬥模式仍舊全技能解鎖。
+  【地圖 NPC】按 N 放 NPC，五種互動類型都用下拉選：
+  主線劇情（story.json）／一般閒聊（dialogues.json）／支線任務（quests.json side）／
+  無限挑戰不給經驗（enemies.json）／挑戰一次勝利給經驗（enemies.json，存檔不重刷）。
+  支線任務劇情另放 side_story.json，由 Alt+Shift+5 編輯；event_return 需在 E 事件格下拉綁定任務。
+  支線流程：接任務→完成事件／一次性對戰／帶著指定物品→回 NPC 播交付劇情；純聊天任務接取劇情播完即完成。item_return 沒帶物品時 NPC 會播「物品不足回應」（dialogues.json 自寫）。同格事件優先於 NPC。
+  詳細格式見 devforge help\14-NPC與對話.txt。
 Delete      清除目前格子
 Ctrl+S      儲存 map.json
+
+
+■ 對話編輯專用（Alt+Shift+4，一般閒聊）
+----------------------------------------
+上下鍵      選對話；Enter 跳到對話 ID 欄
+新增對話    輸入 ID，再填台詞（一行一句）；一般閒聊不會推進 side 任務
+複製對話    以目前對話當模板複製（ID 自動加 _copy）
+試聽對話    用 NVDA 依序念出目前對話的每一句台詞
+Ctrl+S      寫回 dialogues.json（存檔前備份）
+F2          放棄未存變更，重讀 dialogues.json
+
+  一般閒聊只播放 dialogues.json 的文字，不會完成支線任務。
+  支線任務請用 Alt+Shift+5 編 side_story.json，再到 Alt+Shift+3 設定任務型態、接取／交付劇情；
+  詳細流程見 devforge help\14-NPC與對話.txt。
 
 
 ■ 角色編輯專用（Alt+9）

@@ -1,13 +1,14 @@
 03 地圖編輯
 
 用途
-- 編輯 map.json：地圖尺寸、牆壁、地點、事件、起點、背景音樂/腳步聲等。
+- 編輯 map.json：地圖尺寸、牆壁、地點、NPC、事件、起點、背景音樂/腳步聲等。
 - 支援事件複製/貼上，方便大量配置（例如刷怪點、傳送點）。
 
 核心操作（地圖格子）
 - 方向鍵：移動游標
 - W：切換牆壁
 - E：編輯事件
+- N：編輯 NPC（互動類型、章節、對話、敵人全用下拉選）
 - L：編輯地點
 - T：設定起點
 - G：跳到指定座標
@@ -37,6 +38,18 @@
 - message / playedMessage / giveItem / unlockBag / unlockEquipment / unlockSkill
 - teleport / playedTeleport
 - sfx / sfxVolume
+
+地圖 NPC（與事件分開的 npcs 陣列）
+- 按 N 新增／編輯 NPC；Enter（在 NPC 格）也可直接編輯；Delete 清除。
+- 互動類型下拉五選一：
+  - chapter：觸發主線劇情（下拉讀 story.json，播過不重播）
+  - dialogue：一般對話（下拉讀 dialogues.json，不自動完成支線任務）
+  - side_quest：支線任務（下拉選 quests.json 的 side 任務；劇情章節來自 side_story.json）
+  - challenge_unlimited：無限挑戰（下拉讀 enemies.json，打贏不給經驗）
+  - challenge_once：一般一次性挑戰（下拉讀 enemies.json，勝利給經驗並存檔）
+- 同格若有事件，Enter 由事件優先，NPC 不會觸發（F9 健檢會警告）。
+- E 編輯事件時可在「支線任務事件目標」下拉綁定 event_return／item_return 任務；觸發事件後推進目標。item_return 的事件要記得在「獲得道具」或「勝利獎勵物品」給予任務需要的物品。
+- 詳細流程見「14-NPC與對話.txt」。
 
 地圖戰鬥遭遇（A1 多敵人）
 - 敵人ID欄位可填多個（逗號/分號分隔）

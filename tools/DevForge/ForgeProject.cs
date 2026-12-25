@@ -42,12 +42,15 @@ namespace DevForge
         public bool Found { get; }
 
         public string StoryPath => Path.Combine(RootDirectory, "story.json");
+        public string SideStoryPath => Path.Combine(RootDirectory, "side_story.json");
         public string StoryMusicPath => Path.Combine(RootDirectory, "story_music.json");
         public string StorySfxPath => Path.Combine(RootDirectory, "story_sfx.json");
         public string MapPath => Path.Combine(RootDirectory, "map.json");
         public string QuestPath => Path.Combine(RootDirectory, "quests.json");
+        public string DialoguePath => Path.Combine(RootDirectory, "dialogues.json");
         public string EnemiesPath => Path.Combine(RootDirectory, "enemies.json");
         public string SkillsPath => Path.Combine(RootDirectory, "skills.json");
+        public string ItemsPath => Path.Combine(RootDirectory, "items.json");
         public string GameProjectPath => Path.Combine(RootDirectory, "萬古仙尊.csproj");
         public string CharacterPath => Path.Combine(RootDirectory, "character.json");
         public string VoiceDirectory => Path.Combine(RootDirectory, "sounds", "voice");
@@ -127,17 +130,59 @@ namespace DevForge
 
         public bool SaveStory(JsonObject story, out string? error)
         {
+            return SaveStoryFile(StoryPath, story, "story.json", out error);
+        }
+
+        public JsonObject? LoadSideStory(out string? error)
+        {
+            return LoadStoryFile(SideStoryPath, "side_story.json", out error);
+        }
+
+        public bool SaveSideStory(JsonObject story, out string? error)
+        {
+            return SaveStoryFile(SideStoryPath, story, "side_story.json", out error);
+        }
+
+        private JsonObject? LoadStoryFile(string path, string fileName, out string? error)
+        {
             error = null;
             try
             {
-                Backup(StoryPath);
+                if (!File.Exists(path))
+                {
+                    error = $"找不到 {fileName}。";
+                    return null;
+                }
+
+                JsonNode? node = JsonNode.Parse(File.ReadAllText(path));
+                if (node is not JsonObject obj)
+                {
+                    error = $"{fileName} 最外層必須是物件（章節名稱 → 句子陣列）。";
+                    return null;
+                }
+
+                return obj;
+            }
+            catch (Exception ex)
+            {
+                error = $"讀取 {fileName} 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        private bool SaveStoryFile(string path, JsonObject story, string fileName, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(path);
                 string json = story.ToJsonString(StoryOptions).Replace("\n", "\r\n") + "\r\n";
-                File.WriteAllText(StoryPath, json, new UTF8Encoding(false));
+                File.WriteAllText(path, json, new UTF8Encoding(false));
                 return true;
             }
             catch (Exception ex)
             {
-                error = ex.Message;
+                error = $"儲存 {fileName} 失敗：" + ex.Message;
                 return false;
             }
         }
@@ -289,6 +334,46 @@ namespace DevForge
             }
         }
 
+        // ---------- NPC 支線對話 ----------
+
+        public Dictionary<string, DialogueDef>? LoadDialogues(out string? error)
+        {
+            error = null;
+            try
+            {
+                if (!File.Exists(DialoguePath))
+                {
+                    return new Dictionary<string, DialogueDef>(System.StringComparer.Ordinal);
+                }
+
+                Dictionary<string, DialogueDef>? loaded = JsonSerializer.Deserialize<Dictionary<string, DialogueDef>>(
+                    File.ReadAllText(DialoguePath), MapOptions);
+                return loaded ?? new Dictionary<string, DialogueDef>(System.StringComparer.Ordinal);
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 dialogues.json 失敗：" + ex.Message;
+                return null;
+            }
+        }
+
+        public bool SaveDialogues(Dictionary<string, DialogueDef> dialogues, out string? error)
+        {
+            error = null;
+            try
+            {
+                Backup(DialoguePath);
+                string json = JsonSerializer.Serialize(dialogues, MapOptions).Replace("\n", "\r\n") + "\r\n";
+                File.WriteAllText(DialoguePath, json, new UTF8Encoding(false));
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+
         // ---------- 角色 ----------
 
         /// <summary>讀取 character.json；檔案不存在時回傳一份預設角色，交給編輯器決定要不要建立。</summary>
@@ -401,6 +486,48 @@ namespace DevForge
         public bool SaveSkills(SkillCatalogFile data, out string? error)
         {
             return SaveBattleCatalog(SkillsPath, data, out error);
+        }
+
+        public Dictionary<string, string> LoadItemOptions(out string? error)
+        {
+            error = null;
+            var options = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                if (!File.Exists(ItemsPath))
+                {
+                    error = "找不到 items.json。";
+                    return options;
+                }
+
+                JsonNode? root = JsonNode.Parse(File.ReadAllText(ItemsPath));
+                if (root is not JsonObject obj || obj["items"] is not JsonArray items)
+                {
+                    error = "items.json 缺少 items 陣列。";
+                    return options;
+                }
+
+                foreach (JsonNode? itemNode in items)
+                {
+                    if (itemNode is not JsonObject item)
+                    {
+                        continue;
+                    }
+
+                    string id = item["id"]?.GetValue<string>()?.Trim() ?? "";
+                    string name = item["name"]?.GetValue<string>()?.Trim() ?? id;
+                    if (id.Length > 0)
+                    {
+                        options[$"{name}（{id}）"] = id;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 items.json 失敗：" + ex.Message;
+            }
+
+            return options;
         }
 
         // ---------- 任務 ----------
@@ -598,6 +725,10 @@ namespace DevForge
                     return text ?? "";
                 case JsonObject obj when obj["text"] is JsonValue textValue && textValue.TryGetValue<string>(out string? text):
                     return text ?? "";
+                case JsonObject obj when obj["choice"] is JsonObject choice:
+                    return choice["prompt"]?.GetValue<string>() ?? "";
+                case JsonObject obj when obj["ifFlag"] is JsonValue flag && flag.TryGetValue<string>(out string? flagName):
+                    return $"若旗標「{flagName}」存在，播放 then 分支";
                 default:
                     return "";
             }
@@ -611,6 +742,22 @@ namespace DevForge
             }
 
             return null;
+        }
+
+        public static bool TryGetChoice(JsonNode? node, out JsonObject? choice)
+        {
+            choice = node is JsonObject obj ? obj["choice"] as JsonObject : null;
+            return choice != null;
+        }
+
+        public static bool TryGetFlagCondition(JsonNode? node, out JsonObject? condition)
+        {
+            condition = node is JsonObject obj
+                && obj["ifFlag"] is JsonValue value
+                && value.TryGetValue<string>(out _)
+                    ? obj
+                    : null;
+            return condition != null;
         }
 
         public static bool TryGetTeleport(JsonNode? node, out TeleportDef? teleport)
@@ -677,6 +824,19 @@ namespace DevForge
             if (TryGetTeleport(node, out TeleportDef? teleport) && teleport != null)
             {
                 return $"[傳送] → {teleport.Map}（X {teleport.X}，Y {teleport.Y}）";
+            }
+
+            if (TryGetChoice(node, out JsonObject? choice) && choice != null)
+            {
+                int count = choice["options"] is JsonArray options ? options.Count : 0;
+                string prompt = choice["prompt"]?.GetValue<string>() ?? "未填問題";
+                return $"[選項，{count} 個] {prompt}";
+            }
+
+            if (TryGetFlagCondition(node, out JsonObject? condition) && condition != null)
+            {
+                string flag = condition["ifFlag"]?.GetValue<string>() ?? "未填旗標";
+                return $"[旗標條件] {flag}";
             }
 
             string text = GetText(node);

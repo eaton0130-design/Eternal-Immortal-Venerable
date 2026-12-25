@@ -16,7 +16,19 @@ namespace DevForge
         public List<string> Steps { get; set; } = new List<string>();
         public string StartAfterChapter { get; set; } = "";
         public string CompleteAfterChapter { get; set; } = "";
+        public string SideQuestType { get; set; } = "talk";
+        public string StartSideStory { get; set; } = "";
+        public string TurnInSideStory { get; set; } = "";
+        public string ChallengeEnemyId { get; set; } = "";
+        public string RequiredItemId { get; set; } = "";
+
+        /// <summary>講完哪一組 NPC 支線對話之後，這張任務算完成；由對話編輯器自動同步。</summary>
+        public string CompleteAfterDialogue { get; set; } = "";
+
         public string Hint { get; set; } = "";
+
+        /// <summary>完成這張任務可獲得的經驗值；與遊戲的 Quests.cs 對齊。</summary>
+        public int Exp { get; set; }
 
         /// <summary>只存在於工坊記憶體：這張任務隸屬 main 還是 side。</summary>
         [JsonIgnore]
@@ -35,7 +47,14 @@ namespace DevForge
                 Steps = new List<string>(Steps ?? new List<string>()),
                 StartAfterChapter = StartAfterChapter,
                 CompleteAfterChapter = CompleteAfterChapter,
+                SideQuestType = SideQuestType,
+                StartSideStory = StartSideStory,
+                TurnInSideStory = TurnInSideStory,
+                ChallengeEnemyId = ChallengeEnemyId,
+                RequiredItemId = RequiredItemId,
+                CompleteAfterDialogue = CompleteAfterDialogue,
                 Hint = Hint,
+                Exp = Exp,
                 Type = Type,
                 Extra = Extra
             };

@@ -18,6 +18,9 @@ namespace AccessibleGridGame
         public List<MapLocation> Locations { get; set; } = new List<MapLocation>();
         public List<MapEvent> Events { get; set; } = new List<MapEvent>();
 
+        /// <summary>地圖上的 NPC；可觸發劇情章節、支線對話，或無限／一次性挑戰。</summary>
+        public List<MapNpc> Npcs { get; set; } = new List<MapNpc>();
+
         // 每張地圖可指定自己的腳步聲（例如 "sounds/footstep02.ogg"）；
         // 留空表示這張地圖沒有腳步聲，之後想加再補即可。
         public string? Footstep { get; set; }
@@ -41,6 +44,40 @@ namespace AccessibleGridGame
         public int Y { get; set; }
         public string Name { get; set; } = "";
         public string Description { get; set; } = "";
+    }
+
+    /// <summary>
+    /// 地圖 NPC。ActionType 由工坊下拉選擇：
+    /// chapter（觸發主線劇情）／dialogue（一般對話）／side_quest（支線任務流程）／
+    /// challenge_unlimited（無限挑戰、不給經驗）／challenge_once（挑戰一次、勝利給經驗）。
+    /// </summary>
+    public class MapNpc
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public string ActionType { get; set; } = "chapter";
+        public string Chapter { get; set; } = "";
+        public string DialogueId { get; set; } = "";
+        public string EnemyId { get; set; } = "";
+        public string Intro { get; set; } = "";
+        public string WinMessage { get; set; } = "";
+        public string QuestId { get; set; } = "";
+        public string MissingItemDialogueId { get; set; } = "";
+
+        public bool IsChallenge => ActionType == "challenge_unlimited" || ActionType == "challenge_once";
+        public bool GrantsExperience => ActionType == "challenge_once";
+
+        public string InteractionHint => ActionType switch
+        {
+            "chapter" => "觸發劇情",
+            "dialogue" => "交談",
+            "side_quest" => "支線任務互動",
+            "challenge_unlimited" => "無限切磋（不計經驗）",
+            "challenge_once" => "挑戰一次（勝利可獲經驗）",
+            _ => "互動"
+        };
     }
 
     public class RandomEncounterEntry
@@ -130,6 +167,18 @@ namespace AccessibleGridGame
         public TeleportRequest? LoseTeleport { get; set; }
         public bool RemoveAfterWin { get; set; } = true;
 
+        /// <summary>NPC 無限切磋用：打贏不結算敵人經驗值。</summary>
+        public bool SuppressExp { get; set; }
+
+        /// <summary>NPC 一次性挑戰用：勝利後寫入已打敗 NPC 清單的鍵值（一般事件為空）。</summary>
+        public string? NpcDefeatKey { get; set; }
+
+        /// <summary>支線任務對戰用：勝利後完成指定支線的戰鬥目標。</summary>
+        public string? SideQuestBattleId { get; set; }
+
+        /// <summary>觸發本事件可完成的支線任務目標；對應 quests.json 的支線任務 ID。</summary>
+        public string QuestObjectiveQuestId { get; set; } = "";
+
         public List<string> GetEncounterEnemyIds()
         {
             var result = new List<string>();
@@ -167,6 +216,15 @@ namespace AccessibleGridGame
         // 自動事件（走進去就觸發）在同一執行期間只播一次，避免來回走動被同一段劇情轟炸。
         private readonly HashSet<string> autoTriggeredChapters = new HashSet<string>();
         private readonly HashSet<string> defeatedEncounters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> defeatedNpcIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // NPC 支線對話：留在地圖畫面逐句播，不切換 UserControl。
+        private MapNpc? activeDialogueNpc;
+        private DialogueDef? activeDialogue;
+        private string activeDialogueId = "";
+        private bool activeDialogueIsFallback;
+        private int dialogueLineIndex;
+
         private readonly SoundEffectPlayer footsteps = new SoundEffectPlayer();
         private readonly SoundEffectPlayer eventSfx = new SoundEffectPlayer();
         private readonly SoundEffectPlayer battleSfx = new SoundEffectPlayer();
@@ -205,9 +263,24 @@ namespace AccessibleGridGame
         // 事件給的獎勵（例如飛劍），等劇情播完回到地圖再一起播報，才不會被台詞蓋掉。
         private string pendingRewardMessage = "";
 
+        /// <summary>由劇情結束結算任務經驗後呼叫，排在抵達播報後面念，不插隊打斷 NVDA。</summary>
+        public void QueueRewardMessage(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return;
+            }
+
+            pendingRewardMessage = pendingRewardMessage.Length == 0
+                ? message.Trim()
+                : pendingRewardMessage + " " + message.Trim();
+        }
+
         public event Action? ExitRequested;
         public event Action<string>? StoryRequested;
+        public event Action<string, string, bool>? SideStoryRequested;
         public event Action? MenuRequested;
+
 
         /// <summary>地圖狀態有變化（移動、傳送、載入）時通知主 Form 自動存檔。</summary>
         public event Action? ProgressChanged;
@@ -217,6 +290,24 @@ namespace AccessibleGridGame
         public int PlayerX => playerX;
         public int PlayerY => playerY;
         public IReadOnlyCollection<string> DefeatedEncounterKeys => defeatedEncounters;
+        public IReadOnlyCollection<string> DefeatedNpcKeys => defeatedNpcIds;
+
+        public void RestoreDefeatedNpcIds(IEnumerable<string>? ids)
+        {
+            defeatedNpcIds.Clear();
+            if (ids == null)
+            {
+                return;
+            }
+
+            foreach (string id in ids)
+            {
+                if (!string.IsNullOrWhiteSpace(id))
+                {
+                    defeatedNpcIds.Add(id.Trim());
+                }
+            }
+        }
 
         public MapView()
         {
@@ -234,14 +325,14 @@ namespace AccessibleGridGame
             lblStatus.GotFocus += LblStatus_GotFocus;
 
             lblHint = new Label();
-            lblHint.Text = "操作提示：W/A/S/D 或方向鍵移動，C 鍵查詢座標，Enter 鍵觸發事件，G 鍵查詢最近的事件，F1 鍵開啟選單，Esc 鍵返回";
+            lblHint.Text = "操作提示：W/A/S/D 或方向鍵移動，C 鍵查詢座標，Enter 鍵觸發事件或 NPC 對話，對話中 R 重聽、Esc 離開，G 鍵查詢最近的事件，F1 鍵開啟選單，Esc 鍵返回";
             lblHint.Location = new Point(30, 180);
             lblHint.AutoSize = true;
             lblHint.MaximumSize = new Size(500, 0);
             lblHint.Font = new Font("微軟正黑體", 10);
             lblHint.ForeColor = Color.DimGray;
             lblHint.AccessibleName = "地圖操作提示";
-            lblHint.AccessibleDescription = "WASD 或方向鍵移動，C 查詢座標，Enter 觸發事件，G 查詢最近的事件，F1 開啟選單，Esc 返回";
+            lblHint.AccessibleDescription = "WASD 或方向鍵移動，C 查詢座標，Enter 觸發事件或 NPC 對話，對話中 R 重聽、Esc 離開，G 查詢最近的事件，F1 開啟選單，Esc 返回";
 
             this.Controls.Add(lblStatus);
             this.Controls.Add(lblHint);
@@ -254,6 +345,13 @@ namespace AccessibleGridGame
         /// <summary>由主 Form 在切換到本畫面後呼叫。</summary>
         public void Activate()
         {
+            // 從 F1 選單回到地圖時，如果還在跟 NPC 對話就接回目前那句，別被位置播報蓋掉。
+            if (activeDialogueNpc != null)
+            {
+                ReplayDialogueLine();
+                return;
+            }
+
             // 第一次進入、或有新的傳送指令時才載入地圖；單純回來時保留玩家位置。
             bool reload = map == null || !string.IsNullOrEmpty(pendingMapName);
 
@@ -292,6 +390,7 @@ namespace AccessibleGridGame
         // 供外部（劇情播完時）呼叫：指定要進入的地圖、座標與語音提示
         public void EnterMap(string mapName, int x, int y, string announcement)
         {
+            ClearDialogue();
             pendingMapName = mapName;
             pendingX = x;
             pendingY = y;
@@ -305,6 +404,8 @@ namespace AccessibleGridGame
             wallSet.Clear();
             autoTriggeredChapters.Clear();
             defeatedEncounters.Clear();
+            defeatedNpcIds.Clear();
+            ClearDialogue();
             playerX = 0;
             playerY = 0;
             pendingMapName = null;
@@ -472,6 +573,44 @@ namespace AccessibleGridGame
             if (inBattle)
             {
                 HandleBattleKey(e);
+                return;
+            }
+
+            // NPC 支線對話進行中：Enter/Space 下一句、R 重聽、Esc 離開，其餘按鍵先鎖住。
+            if (activeDialogueNpc != null)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                {
+                    AdvanceDialogue();
+                }
+                else if (e.KeyCode == Keys.R)
+                {
+                    ReplayDialogueLine();
+                }
+                else if (e.KeyCode == Keys.Escape)
+                {
+                    string npcName = activeDialogueNpc.Name;
+                    ClearDialogue();
+                    Say($"已結束與{npcName}的對話。");
+                }
+                else if (e.KeyCode == Keys.C || e.KeyCode == Keys.G || e.KeyCode == Keys.F1)
+                {
+                    if (e.KeyCode == Keys.F1)
+                    {
+                        MenuRequested?.Invoke();
+                    }
+                    else
+                    {
+                        Say("對話中，按 Enter 或空白鍵繼續，R 重聽，Esc 離開。");
+                    }
+                }
+                else
+                {
+                    Say("對話中，按 Enter 或空白鍵繼續，R 重聽，Esc 離開。");
+                }
+
                 return;
             }
 
@@ -660,13 +799,25 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             var location = map.Locations.Find(l => l.X == playerX && l.Y == playerY);
+            var npc = FindNpcAt(playerX, playerY);
             string message;
-            if (location != null)
+            if (location != null || npc != null)
             {
-                message = $"{location.Name}。目前位置：X {playerX}，Y {playerY}。";
+                string subject = npc != null
+                    ? $"{npc.Name}（NPC）" + (location != null ? $"，{location.Name}" : "")
+                    : location!.Name;
+                message = $"{subject}。目前位置：X {playerX}，Y {playerY}。";
                 if (includeDescription)
                 {
-                    message += location.Description;
+                    if (npc != null && !string.IsNullOrWhiteSpace(npc.Description))
+                    {
+                        message += npc.Description;
+                    }
+
+                    if (location != null && !string.IsNullOrWhiteSpace(location.Description))
+                    {
+                        message += location.Description;
+                    }
                 }
             }
             else
@@ -1262,13 +1413,35 @@ private static bool IsAutoEncounter(MapEvent ev)
                 ProgressChanged?.Invoke();
             }
 
+            if (!string.IsNullOrWhiteSpace(ev.NpcDefeatKey))
+            {
+                defeatedNpcIds.Add(ev.NpcDefeatKey.Trim());
+                ProgressChanged?.Invoke();
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.SideQuestBattleId))
+            {
+                SideQuestProgress.CompleteObjective(ev.SideQuestBattleId);
+                ProgressChanged?.Invoke();
+            }
+
+            // 戰鬥型目標事件：勝利當下就記錄支線目標（item_return 用勝利獎勵給物品時靠這條路）。
+            string objectiveHint = TryCompleteQuestObjective(ev.QuestObjectiveQuestId, out string battleObjectiveHint)
+                ? battleObjectiveHint
+                : "";
+
             string name = !string.IsNullOrWhiteSpace(lastEnemyName) ? lastEnemyName : GetEncounterDisplayName(ev);
             string msg = string.IsNullOrWhiteSpace(ev.WinMessage) ? $"你擊敗了{name}。" : ev.WinMessage;
             int gainedExp = pendingBattleExp;
             pendingBattleExp = 0;
-            if (gainedExp > 0)
+            if (ev.SuppressExp)
             {
-                // 隨機遭遇與固定遭遇都走這裡；純戰鬥模式不進 GameForm，所以不會拿到經驗。
+                // NPC 無限切磋：可以反覆打，但完全不結算經驗。
+                msg += " 切磋不計經驗。";
+            }
+            else if (gainedExp > 0)
+            {
+                // 隨機遭遇、固定遭遇與 NPC 一次性挑戰都走這裡；純戰鬥模式不進 GameForm，所以不會拿到經驗。
                 PlayerProgress.AddExperience(gainedExp, out int levelsGained);
                 msg += $" 獲得 {gainedExp} 點經驗。";
                 if (levelsGained > 0)
@@ -1279,6 +1452,10 @@ private static bool IsAutoEncounter(MapEvent ev)
                 ProgressChanged?.Invoke();
             }
             ApplyBattleReward(ev, ref msg);
+            if (objectiveHint.Length > 0)
+            {
+                msg += " " + objectiveHint;
+            }
             EndBattleToMap(msg, true, false);
 
             // 勝利後可接劇情或傳送（先播勝利訊息，再由現有流程接手）
@@ -1485,6 +1662,14 @@ private static bool IsAutoEncounter(MapEvent ev)
                 }
             }
 
+            foreach (var npc in target.Npcs)
+            {
+                if (wallSet.Contains($"{npc.X},{npc.Y}"))
+                {
+                    problems.Add($"NPC「{npc.Name}」");
+                }
+            }
+
             return problems.Count == 0
                 ? ""
                 : $"⚠ 警告：地圖「{target.Name}」有物件位於牆壁上，玩家無法抵達：{string.Join("、", problems)}。";
@@ -1498,14 +1683,26 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             var location = map.Locations.Find(l => l.X == playerX && l.Y == playerY);
+            var npc = FindNpcAt(playerX, playerY);
             string message;
 
-            if (location != null)
+            if (location != null || npc != null)
             {
-                message = $"{location.Name}。目前位置：X {playerX}，Y {playerY}。";
+                string subject = npc != null
+                    ? $"{npc.Name}（NPC）" + (location != null ? $"，{location.Name}" : "")
+                    : location!.Name;
+                message = $"{subject}。目前位置：X {playerX}，Y {playerY}。";
                 if (includeDescription)
                 {
-                    message += location.Description;
+                    if (npc != null && !string.IsNullOrWhiteSpace(npc.Description))
+                    {
+                        message += npc.Description;
+                    }
+
+                    if (location != null && !string.IsNullOrWhiteSpace(location.Description))
+                    {
+                        message += location.Description;
+                    }
                 }
             }
             else
@@ -1535,13 +1732,79 @@ private static bool IsAutoEncounter(MapEvent ev)
             return map?.Events.Find(ev => ev.X == x && ev.Y == y);
         }
 
-        /// <summary>站在事件格時的操作提示；腳下沒有事件就回傳空字串。</summary>
+        /// <summary>找出指定座標上的 NPC；沒有就回傳 null。</summary>
+        private MapNpc? FindNpcAt(int x, int y)
+        {
+            return map?.Npcs.Find(npc => npc.X == x && npc.Y == y);
+        }
+
+        private static string NpcDefeatKey(string? mapName, MapNpc npc)
+        {
+            return $"{mapName}:{npc.Name}:{npc.X},{npc.Y}";
+        }
+
+        private bool MarkSideQuestEventObjective(MapEvent mapEvent, out string hintMessage)
+        {
+            hintMessage = "";
+            if (string.IsNullOrWhiteSpace(mapEvent.QuestObjectiveQuestId))
+            {
+                return false;
+            }
+
+            return TryCompleteQuestObjective(mapEvent.QuestObjectiveQuestId, out hintMessage);
+        }
+
+        /// <summary>
+        /// 完成指定支線的事件目標（event_return／item_return 共用）。
+        /// 地圖事件與戰鬥勝利都走這裡，規則一致：任務已接取且目標未完成才記錄。
+        /// </summary>
+        private bool TryCompleteQuestObjective(string questId, out string hintMessage)
+        {
+            hintMessage = "";
+            if (string.IsNullOrWhiteSpace(questId))
+            {
+                return false;
+            }
+
+            QuestDef? quest = QuestCatalog.Load().Side.Find(q =>
+                string.Equals(q.Id, questId, StringComparison.OrdinalIgnoreCase));
+            if (quest == null
+                || (!string.Equals(quest.SideQuestType, "event_return", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(quest.SideQuestType, "item_return", StringComparison.OrdinalIgnoreCase))
+                || !SideQuestProgress.IsStarted(quest.Id)
+                || SideQuestProgress.IsObjectiveComplete(quest.Id))
+            {
+                return false;
+            }
+
+            SideQuestProgress.CompleteObjective(quest.Id);
+            ProgressChanged?.Invoke();
+            hintMessage = $"已完成支線任務「{quest.Title}」的一項目標。回去找 NPC 交談。";
+            return true;
+        }
+
+        private static bool IsQuestObjectiveOnlyEvent(MapEvent mapEvent)
+        {
+            return !string.IsNullOrWhiteSpace(mapEvent.QuestObjectiveQuestId)
+                && string.IsNullOrWhiteSpace(mapEvent.Chapter)
+                && string.IsNullOrWhiteSpace(mapEvent.Message)
+                && string.IsNullOrWhiteSpace(mapEvent.PlayedMessage)
+                && mapEvent.Teleport == null
+                && mapEvent.PlayedTeleport == null
+                && !mapEvent.HasEncounter
+                && string.IsNullOrWhiteSpace(mapEvent.GiveItem)
+                && !mapEvent.UnlockBag
+                && !mapEvent.UnlockEquipment
+                && string.IsNullOrWhiteSpace(mapEvent.UnlockSkill);
+        }
+
+        /// <summary>站在事件或 NPC 格時的操作提示；兩者都沒有就回傳空字串。</summary>
         private string EventPromptAt(int x, int y)
         {
             var mapEvent = FindEventAt(x, y);
             if (mapEvent == null)
             {
-                return "";
+                return NpcPromptAt(x, y);
             }
 
             // A1 地圖遭遇：未擊敗時提示戰鬥。
@@ -1608,6 +1871,23 @@ private static bool IsAutoEncounter(MapEvent ev)
             return "";
         }
 
+        /// <summary>腳下 NPC 的 Enter 提示；一次性挑戰打敗過就不再提示可打。</summary>
+        private string NpcPromptAt(int x, int y)
+        {
+            MapNpc? npc = FindNpcAt(x, y);
+            if (npc == null)
+            {
+                return "";
+            }
+
+            if (npc.ActionType == "challenge_once" && defeatedNpcIds.Contains(NpcDefeatKey(map?.Name, npc)))
+            {
+                return "";
+            }
+
+            return $"這裡有{npc.Name}，按 Enter {npc.InteractionHint}。";
+        }
+
         /// <summary>只有互動文字、沒有章節也沒有傳送的事件（例如床、椅子）。</summary>
         private static bool IsMessageOnly(MapEvent mapEvent)
         {
@@ -1634,10 +1914,13 @@ private static bool IsAutoEncounter(MapEvent ev)
                 return "";
             }
 
-            string hint = DescribeNearest(map.Events.Select(ev => (
-                ev.X,
-                ev.Y,
-                string.IsNullOrWhiteSpace(ev.Hint) ? "事件" : ev.Hint)));
+            var targets = map.Events.Select(ev => (
+                    ev.X,
+                    ev.Y,
+                    string.IsNullOrWhiteSpace(ev.Hint) ? "事件" : ev.Hint))
+                .Concat(map.Npcs.Select(npc => (npc.X, npc.Y, npc.Name)));
+
+            string hint = DescribeNearest(targets);
 
             if (string.IsNullOrEmpty(hint))
             {
@@ -1716,6 +1999,21 @@ private static bool IsAutoEncounter(MapEvent ev)
                 return false;
             }
 
+            if (mapEvent.AutoTrigger && IsQuestObjectiveOnlyEvent(mapEvent))
+            {
+                bool objectiveCompleted = MarkSideQuestEventObjective(mapEvent, out string hint);
+                PlayEventSfx(mapEvent);
+                if (objectiveCompleted)
+                {
+                    Say(hint, false);
+                }
+                else
+                {
+                    Say("這個支線事件目前沒有可推進的已接取任務。");
+                }
+                return true;
+            }
+
             // A1：劇情/boss 或 auto 遭遇，走到格子就直接開打（同地圖即時戰鬥）。
             if (mapEvent.HasEncounter && !defeatedEncounters.Contains(EncounterKey(mapEvent)) && IsAutoEncounter(mapEvent))
             {
@@ -1735,6 +2033,11 @@ private static bool IsAutoEncounter(MapEvent ev)
                     return false;
                 }
 
+                if (MarkSideQuestEventObjective(mapEvent, out string teleportHint))
+                {
+                    // 抵達播報會蓋掉即時語音，改排進待播訊息，落地後一起念。
+                    QueueRewardMessage(teleportHint);
+                }
                 PlayEventSfx(mapEvent);
                 EnterMap(mapEvent.Teleport.Map, mapEvent.Teleport.X, mapEvent.Teleport.Y, mapEvent.Teleport.Announcement);
                 Activate();
@@ -1767,19 +2070,24 @@ private static bool IsAutoEncounter(MapEvent ev)
                 pendingRewardMessage = chapterReward;
             }
 
+            if (MarkSideQuestEventObjective(mapEvent, out string autoHint))
+            {
+                pendingRewardMessage = pendingRewardMessage.Length == 0
+                    ? autoHint
+                    : pendingRewardMessage + " " + autoHint;
+            }
+
             StoryRequested?.Invoke(mapEvent.Chapter);
             return true;
         }
 
         /// <summary>章節是否已經播過（含讀檔還原的紀錄）。</summary>
-        /// <summary>
-        /// </summary>
         private bool TryRandomEncounter()
         {
             if (map == null || inBattle)
                 return false;
 
-            if (FindEventAt(playerX, playerY) != null)
+            if (FindEventAt(playerX, playerY) != null || FindNpcAt(playerX, playerY) != null)
                 return false;
 
             int rate = Math.Clamp(map.RandomEncounterRate, 0, 100);
@@ -1859,8 +2167,15 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             var mapEvent = map.Events.Find(ev => ev.X == playerX && ev.Y == playerY);
+            var npc = FindNpcAt(playerX, playerY);
             if (mapEvent == null)
             {
+                if (npc != null)
+                {
+                    InteractWithNpc(npc);
+                    return;
+                }
+
                 Say("這裡沒有可互動的內容。");
                 return;
             }
@@ -1874,12 +2189,29 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             bool played = HasPlayedChapter(mapEvent);
+            string objectiveHint = "";
+            if (played)
+            {
+                // 玩家可能先看過這段主線，之後才接到支線委託；再次互動仍允許記錄事件目標。
+                if (MarkSideQuestEventObjective(mapEvent, out string playedHint))
+                {
+                    objectiveHint = playedHint;
+                }
+            }
 
             // 床、椅子這種一句話互動
             if (IsMessageOnly(mapEvent))
             {
+                if (MarkSideQuestEventObjective(mapEvent, out string messageHint))
+                {
+                    objectiveHint = messageHint;
+                }
                 PlayEventSfx(mapEvent);
                 Say(mapEvent.Message);
+                if (objectiveHint.Length > 0)
+                {
+                    Say(objectiveHint, false);
+                }
                 return;
             }
 
@@ -1908,13 +2240,34 @@ private static bool IsAutoEncounter(MapEvent ev)
                 return;
             }
 
+            if (MarkSideQuestEventObjective(mapEvent, out string freshHint))
+            {
+                objectiveHint = freshHint;
+            }
+            bool objectiveCompleted = objectiveHint.Length > 0;
             PlayEventSfx(mapEvent);
+            if (IsQuestObjectiveOnlyEvent(mapEvent))
+            {
+                if (objectiveCompleted)
+                {
+                    Say(objectiveHint, false);
+                }
+                else
+                {
+                    Say("這個支線事件目前沒有可推進的已接取任務。");
+                }
+                return;
+            }
 
             if (played)
             {
                 // 章節播過後：若可進屋（木屋）就開門，否則顯示「已拿過／已看過」的訊息。
                 if (mapEvent.PlayedTeleport != null)
                 {
+                    if (objectiveCompleted)
+                    {
+                        QueueRewardMessage(objectiveHint);
+                    }
                     TeleportRequest target = mapEvent.PlayedTeleport;
                     if (string.IsNullOrWhiteSpace(target.Map))
                     {
@@ -1930,6 +2283,10 @@ private static bool IsAutoEncounter(MapEvent ev)
                 if (!string.IsNullOrWhiteSpace(mapEvent.PlayedMessage))
                 {
                     Say(mapEvent.PlayedMessage);
+                    if (objectiveCompleted)
+                    {
+                        Say(objectiveHint, false);
+                    }
                     return;
                 }
 
@@ -1942,6 +2299,10 @@ private static bool IsAutoEncounter(MapEvent ev)
                         return;
                     }
 
+                    if (objectiveCompleted)
+                    {
+                        QueueRewardMessage(objectiveHint);
+                    }
                     EnterMap(target.Map, target.X, target.Y, target.Announcement);
                     Activate();
                     return;
@@ -1949,6 +2310,10 @@ private static bool IsAutoEncounter(MapEvent ev)
 
                 string playedName = string.IsNullOrWhiteSpace(mapEvent.Hint) ? "這裡" : mapEvent.Hint;
                 Say($"{playedName}的劇情已經看過了。");
+                if (objectiveCompleted)
+                {
+                    Say(objectiveHint, false);
+                }
                 return;
             }
 
@@ -1959,6 +2324,11 @@ private static bool IsAutoEncounter(MapEvent ev)
                 {
                     Say("這個傳送事件沒有指定目的地地圖。");
                     return;
+                }
+
+                if (objectiveCompleted)
+                {
+                    QueueRewardMessage(objectiveHint);
                 }
 
                 // 地圖內的傳送不換 Form、不換 UserControl，直接載入新地圖即可。
@@ -1976,6 +2346,13 @@ private static bool IsAutoEncounter(MapEvent ev)
                     pendingRewardMessage = chapterReward;
                 }
 
+                if (objectiveCompleted)
+                {
+                    pendingRewardMessage = pendingRewardMessage.Length == 0
+                        ? objectiveHint
+                        : pendingRewardMessage + " " + objectiveHint;
+                }
+
                 StoryRequested?.Invoke(mapEvent.Chapter);
                 return;
             }
@@ -1983,10 +2360,380 @@ private static bool IsAutoEncounter(MapEvent ev)
             if (ApplyEventReward(mapEvent, out string rewardMessage))
             {
                 Say(rewardMessage);
+                if (objectiveCompleted)
+                {
+                    Say(objectiveHint, false);
+                }
+                return;
+            }
+
+            if (npc != null)
+            {
+                InteractWithNpc(npc);
                 return;
             }
 
             Say("這裡沒有可互動的內容。");
+        }
+
+        /// <summary>依 NPC 的下拉互動類型分派：劇情章節／支線對話／無限挑戰／一次挑戰。</summary>
+        private void InteractWithNpc(MapNpc npc)
+        {
+            switch (npc.ActionType)
+            {
+                case "chapter":
+                    if (string.IsNullOrWhiteSpace(npc.Chapter))
+                    {
+                        Say($"{npc.Name}沒有可觸發的劇情。");
+                        return;
+                    }
+
+                    if (StoryView.HasPlayedChapter(npc.Chapter))
+                    {
+                        Say($"{npc.Name}的劇情已經看過了。");
+                        return;
+                    }
+
+                    string? blocking = StoryView.GetBlockingChapter(npc.Chapter);
+                    if (!string.IsNullOrWhiteSpace(blocking))
+                    {
+                        Say($"你還不能觸發「{npc.Chapter}」，要先完成「{blocking}」。");
+                        return;
+                    }
+
+                    StoryRequested?.Invoke(npc.Chapter);
+                    return;
+
+                case "dialogue":
+                    StartNpcDialogue(npc);
+                    return;
+
+                case "side_quest":
+                    InteractWithSideQuestNpc(npc);
+                    return;
+
+                case "challenge_unlimited":
+                case "challenge_once":
+                    StartNpcChallenge(npc);
+                    return;
+
+                default:
+                    Say($"{npc.Name}目前沒有互動內容，請在工作坊檢查互動類型。");
+                    return;
+            }
+        }
+
+        private void InteractWithSideQuestNpc(MapNpc npc)
+        {
+            QuestCatalogFile catalog = QuestCatalog.Load();
+            QuestDef? quest = catalog.Side.Find(q => string.Equals(q.Id, npc.QuestId, StringComparison.OrdinalIgnoreCase));
+            if (quest == null)
+            {
+                Say($"{npc.Name}尚未綁定有效的支線任務，請在工坊檢查設定。");
+                return;
+            }
+
+            if (SideQuestProgress.IsCompleted(quest.Id))
+            {
+                Say($"支線任務「{quest.Title}」已完成。");
+                return;
+            }
+
+            if (!SideQuestProgress.IsStarted(quest.Id))
+            {
+                if (string.IsNullOrWhiteSpace(quest.StartSideStory))
+                {
+                    Say($"支線任務「{quest.Title}」還沒有設定接任務劇情章節。");
+                    return;
+                }
+
+                if (StoryView.HasPlayedSideChapter(quest.StartSideStory))
+                {
+                    // 舊存檔若曾播放支線章節但沒有階段紀錄，補成已接取，避免玩家卡死。
+                    SideQuestProgress.Start(quest.Id);
+                }
+                else
+                {
+                    SideStoryRequested?.Invoke(quest.StartSideStory, quest.Id, false);
+                    return;
+                }
+            }
+
+            string type = string.IsNullOrWhiteSpace(quest.SideQuestType) ? "talk" : quest.SideQuestType;
+            if (type == "talk")
+            {
+                SideQuestProgress.Complete(quest.Id);
+                ProgressChanged?.Invoke();
+                string reward = QuestRewards.ClaimCompleted();
+                if (reward.Length > 0)
+                {
+                    ProgressChanged?.Invoke();
+                }
+                Say(reward.Length > 0 ? reward : $"支線任務「{quest.Title}」已完成。");
+                return;
+            }
+
+            if (type == "event_return")
+            {
+                if (!SideQuestProgress.IsObjectiveComplete(quest.Id))
+                {
+                    Say($"支線任務「{quest.Title}」尚未完成目標。{quest.Hint}");
+                    return;
+                }
+
+                StartSideQuestTurnIn(quest);
+                return;
+            }
+
+            if (type == "battle_return")
+            {
+                if (!SideQuestProgress.IsObjectiveComplete(quest.Id))
+                {
+                    StartSideQuestChallenge(npc, quest);
+                    return;
+                }
+
+                StartSideQuestTurnIn(quest);
+                return;
+            }
+
+            if (type == "item_return")
+            {
+                if (!SideQuestProgress.IsObjectiveComplete(quest.Id))
+                {
+                    Say($"支線任務「{quest.Title}」尚未觸發指定事件。{quest.Hint}");
+                    return;
+                }
+
+                if (!PlayerInventory.HasItem(quest.RequiredItemId))
+                {
+                    StartMissingItemDialogue(npc, quest);
+                    return;
+                }
+
+                StartSideQuestTurnIn(quest);
+                return;
+            }
+
+            Say($"支線任務「{quest.Title}」已完成。");
+        }
+
+        private void StartSideQuestTurnIn(QuestDef quest)
+        {
+            if (string.IsNullOrWhiteSpace(quest.TurnInSideStory))
+            {
+                Say($"支線任務「{quest.Title}」已完成目標，但沒有設定交付劇情章節。");
+                return;
+            }
+
+            if (StoryView.HasPlayedSideChapter(quest.TurnInSideStory))
+            {
+                SideQuestProgress.Complete(quest.Id);
+                ProgressChanged?.Invoke();
+                string reward = QuestRewards.ClaimCompleted();
+                if (reward.Length > 0)
+                {
+                    ProgressChanged?.Invoke();
+                }
+                Say(reward.Length > 0 ? reward : $"支線任務「{quest.Title}」已完成。");
+                return;
+            }
+
+            SideStoryRequested?.Invoke(quest.TurnInSideStory, quest.Id, true);
+        }
+
+        private void StartSideQuestChallenge(MapNpc npc, QuestDef quest)
+        {
+            if (string.IsNullOrWhiteSpace(quest.ChallengeEnemyId))
+            {
+                Say($"支線任務「{quest.Title}」尚未設定挑戰敵人。");
+                return;
+            }
+
+            var temp = new MapEvent
+            {
+                X = playerX,
+                Y = playerY,
+                EnemyId = quest.ChallengeEnemyId.Trim(),
+                EnemyIds = new List<string> { quest.ChallengeEnemyId.Trim() },
+                EncounterMode = "optional",
+                EncounterType = "normal",
+                EncounterIntro = string.IsNullOrWhiteSpace(npc.Intro)
+                    ? $"{npc.Name}接受了你的挑戰。這是支線任務的一次性對戰，勝利後再回來交談。"
+                    : npc.Intro,
+                WinMessage = string.IsNullOrWhiteSpace(npc.WinMessage)
+                    ? $"你戰勝了{npc.Name}。回來與他交談，完成支線任務「{quest.Title}」。"
+                    : npc.WinMessage,
+                RemoveAfterWin = true,
+                NpcDefeatKey = NpcDefeatKey(map?.Name, npc),
+                SideQuestBattleId = quest.Id
+            };
+            StartMapBattle(temp);
+        }
+
+        /// <summary>主 Form 通知支線劇情完整播放後，推進接取或交付階段。</summary>
+        public void OnSideQuestStoryCompleted(string questId, bool isTurnIn)
+        {
+            QuestDef? quest = QuestCatalog.Load().Side.Find(q => string.Equals(q.Id, questId, StringComparison.OrdinalIgnoreCase));
+            if (quest == null)
+            {
+                return;
+            }
+
+            if (isTurnIn)
+            {
+                SideQuestProgress.Complete(quest.Id);
+            }
+            else
+            {
+                SideQuestProgress.Start(quest.Id);
+                if (string.Equals(quest.SideQuestType, "talk", StringComparison.OrdinalIgnoreCase))
+                {
+                    SideQuestProgress.Complete(quest.Id);
+                }
+            }
+
+            ProgressChanged?.Invoke();
+        }
+
+        private void StartNpcChallenge(MapNpc npc)
+        {
+            if (string.IsNullOrWhiteSpace(npc.EnemyId))
+            {
+                Say($"{npc.Name}還沒設定挑戰敵人。");
+                return;
+            }
+
+            string key = NpcDefeatKey(map?.Name, npc);
+            if (npc.ActionType == "challenge_once" && defeatedNpcIds.Contains(key))
+            {
+                Say($"你已經打敗過{npc.Name}了，不能重複挑戰。");
+                return;
+            }
+
+            string enemyId = npc.EnemyId.Trim();
+            var temp = new MapEvent
+            {
+                X = npc.X,
+                Y = npc.Y,
+                EnemyId = enemyId,
+                EnemyIds = new List<string> { enemyId },
+                EncounterMode = "optional",
+                EncounterType = "normal",
+                EncounterIntro = string.IsNullOrWhiteSpace(npc.Intro)
+                    ? $"{npc.Name}上前攔住你，準備一較高下！"
+                    : npc.Intro,
+                WinMessage = string.IsNullOrWhiteSpace(npc.WinMessage)
+                    ? $"你擊敗了{npc.Name}。"
+                    : npc.WinMessage,
+                RemoveAfterWin = npc.ActionType == "challenge_once",
+                SuppressExp = npc.ActionType == "challenge_unlimited",
+                NpcDefeatKey = npc.ActionType == "challenge_once" ? key : null
+            };
+            StartMapBattle(temp);
+        }
+
+        private void StartNpcDialogue(MapNpc npc)
+        {
+            StartNpcDialogueById(npc, npc.DialogueId, false, "一般對話");
+        }
+
+        private void StartMissingItemDialogue(MapNpc npc, QuestDef quest)
+        {
+            if (string.IsNullOrWhiteSpace(npc.MissingItemDialogueId))
+            {
+                Say($"{npc.Name}：「你還沒把我要的東西帶來。」請在工坊設定物品不足時的回應對話。");
+                return;
+            }
+
+            StartNpcDialogueById(npc, npc.MissingItemDialogueId, true, "物品不足時的回應");
+        }
+
+        private void StartNpcDialogueById(MapNpc npc, string dialogueId, bool isFallback, string label)
+        {
+            DialogueCatalogFile catalog = DialogueCatalog.Load();
+            string id = (dialogueId ?? "").Trim();
+            if (!catalog.Dialogues.TryGetValue(id, out DialogueDef? dialogue)
+                || dialogue == null
+                || dialogue.Lines.Count == 0)
+            {
+                Say($"{npc.Name}的{label}沒有可播放的對話，請先在工坊設定 dialogues.json。");
+                return;
+            }
+
+            activeDialogueNpc = npc;
+            activeDialogue = dialogue;
+            activeDialogueId = id;
+            activeDialogueIsFallback = isFallback;
+            dialogueLineIndex = 0;
+            Say($"{npc.Name}：{dialogue.Lines[0]}");
+        }
+
+        /// <summary>Enter／空白鍵逐句推進 NPC 對話；最後一句講完自動結算支線任務。</summary>
+        private void AdvanceDialogue()
+        {
+            if (activeDialogue == null || activeDialogueNpc == null)
+            {
+                return;
+            }
+
+            dialogueLineIndex++;
+            if (dialogueLineIndex < activeDialogue.Lines.Count)
+            {
+                Say($"{activeDialogueNpc.Name}：{activeDialogue.Lines[dialogueLineIndex]}");
+                return;
+            }
+
+            string npcName = activeDialogueNpc.Name;
+            bool isFallback = activeDialogueIsFallback;
+            if (!isFallback)
+            {
+                DialogueProgress.MarkPlayed(activeDialogueId);
+            }
+            ClearDialogue();
+            if (!isFallback)
+            {
+                ProgressChanged?.Invoke();
+            }
+
+            if (isFallback)
+            {
+                Say($"{npcName}的回應結束。");
+                return;
+            }
+
+            string reward = QuestRewards.ClaimCompleted();
+            if (reward.Length > 0)
+            {
+                ProgressChanged?.Invoke();
+                Say(reward);
+            }
+            else
+            {
+                Say($"與{npcName}的對話結束。");
+            }
+        }
+
+        private void ReplayDialogueLine()
+        {
+            if (activeDialogue == null || activeDialogueNpc == null)
+            {
+                return;
+            }
+
+            if (dialogueLineIndex >= 0 && dialogueLineIndex < activeDialogue.Lines.Count)
+            {
+                Say($"{activeDialogueNpc.Name}：{activeDialogue.Lines[dialogueLineIndex]}");
+            }
+        }
+
+        private void ClearDialogue()
+        {
+            activeDialogueNpc = null;
+            activeDialogue = null;
+            activeDialogueId = "";
+            activeDialogueIsFallback = false;
+            dialogueLineIndex = 0;
         }
 
         /// <summary>套用事件獎勵；若有實際變化時回傳 true 並輸出提示文字。</summary>
@@ -2058,6 +2805,16 @@ private static bool IsAutoEncounter(MapEvent ev)
             var mapEvent = FindEventAt(playerX, playerY);
             if (mapEvent == null)
             {
+                MapNpc? npc = FindNpcAt(playerX, playerY);
+                if (npc != null)
+                {
+                    string npcPrompt = NpcPromptAt(playerX, playerY);
+                    Say(string.IsNullOrEmpty(npcPrompt)
+                        ? $"{npc.Name}。你已經打敗過他了。"
+                        : $"{npc.Name}。{npcPrompt}");
+                    return;
+                }
+
                 string nearest = NearestTargetHint();
                 Say(string.IsNullOrEmpty(nearest)
                     ? "這裡沒有可觸發的事件，這附近也沒有其他目標。"

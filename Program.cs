@@ -166,6 +166,8 @@ namespace AccessibleGridGame
 
         // 劇情結束後要回主選單還是回地圖
         private bool storyReturnToMap;
+        private string activeSideQuestStoryId = "";
+        private bool activeSideQuestStoryIsTurnIn;
 
         public MainMenuForm()
         {
@@ -197,6 +199,7 @@ namespace AccessibleGridGame
             menuView.ExitRequested += () => Application.Exit();
 
             storyView.Completed += OnStoryCompleted;
+            storyView.DecisionChanged += SaveProgress;
 
             mapView.ExitRequested += () =>
             {
@@ -204,6 +207,7 @@ namespace AccessibleGridGame
                 ShowMenu();
             };
             mapView.StoryRequested += chapter => StartStory(chapter, true);
+            mapView.SideStoryRequested += (chapter, questId, isTurnIn) => StartSideQuestStory(chapter, questId, isTurnIn);
             mapView.MenuRequested += ShowGameMenu;
             mapView.ProgressChanged += SaveProgress;
 
@@ -212,6 +216,7 @@ namespace AccessibleGridGame
             gameMenuView.BackRequested += ReturnToMap;
             skillsView.BackRequested += ReturnToGameMenu;
             questView.BackRequested += ReturnToGameMenu;
+            questView.ProgressChanged += SaveProgress;
             characterView.BackRequested += ShowGameMenu;
             bagView.BackRequested += ShowGameMenu;
             bagView.Changed += SaveProgress;
@@ -308,24 +313,51 @@ namespace AccessibleGridGame
             storyView.Play(chapter);
         }
 
+        private void StartSideQuestStory(string chapter, string questId, bool isTurnIn)
+        {
+            BackgroundMusic.Stop();
+            storyReturnToMap = true;
+            activeSideQuestStoryId = questId;
+            activeSideQuestStoryIsTurnIn = isTurnIn;
+            SwitchTo(storyView);
+            storyView.PlaySideStory(chapter);
+        }
+
         private void OnStoryCompleted(TeleportRequest? teleport)
         {
+            // 支線階段只在指定 side_story.json 章節完整播完後更新；缺章或中途退出不會誤結案。
+            if (storyView.IsSideStory && StoryView.HasPlayedSideChapter(storyView.ActiveChapterName))
+            {
+                mapView.OnSideQuestStoryCompleted(activeSideQuestStoryId, activeSideQuestStoryIsTurnIn);
+            }
+            activeSideQuestStoryId = "";
+            activeSideQuestStoryIsTurnIn = false;
+
+            // 劇情播完立刻結算已完成任務的經驗，排在抵達播報後面念，不插隊打斷 NVDA。
+            string questReward = QuestRewards.ClaimCompleted();
+
             if (teleport != null)
             {
                 // 劇情尾端的傳送指令：直接把玩家放進指定地圖
                 mapView.EnterMap(teleport.Map, teleport.X, teleport.Y, teleport.Announcement);
                 SwitchTo(mapView);
+                mapView.QueueRewardMessage(questReward);
                 mapView.Activate();
             }
             else if (storyReturnToMap)
             {
                 // 從地圖內的事件進入劇情，播完就回原來的地圖
                 SwitchTo(mapView);
+                mapView.QueueRewardMessage(questReward);
                 mapView.Activate();
             }
             else
             {
                 ShowMenu();
+                if (questReward.Length > 0)
+                {
+                    ScreenReader.Speak(questReward, true);
+                }
             }
 
             // 章節播放完畢，順手把「已看過的章節」寫進存檔。
@@ -379,13 +411,31 @@ namespace AccessibleGridGame
             }
 
             StoryView.RestorePlayedChapters(data.PlayedChapters);
+            StoryView.RestorePlayedSideChapters(data.PlayedSideChapters);
+            StoryDecisionState.Restore(data.StoryChoices, data.StoryFlags);
+            SideQuestProgress.Restore(data.StartedSideQuestIds, data.SideQuestObjectiveIds, data.CompletedSideQuestIds);
+            DialogueProgress.Restore(data.PlayedDialogueIds);
             PlayerProgress.Restore(data);
+            QuestRewards.Restore(data.ClaimedQuestIds);
             PlayerInventory.Restore(data.BagUnlocked, data.EquipmentUnlocked, data.InventoryItems, data.EquippedItemId);
             PlayerSkills.Restore(data.UnlockedSkills);
             mapView.RestoreDefeatedEncounters(data.DefeatedEncounters);
+            mapView.RestoreDefeatedNpcIds(data.DefeatedNpcIds);
             mapView.EnterMap(data.Map, data.X, data.Y, "讀取存檔。");
+
+            // 舊存檔播完過的章節還沒領過任務經驗，讀檔時一次補發，並寫回已領清單。
+            string retroactiveReward = QuestRewards.ClaimCompleted(true);
+            if (retroactiveReward.Length > 0)
+            {
+                mapView.QueueRewardMessage(retroactiveReward);
+            }
+
             SwitchTo(mapView);
             mapView.Activate();
+            if (retroactiveReward.Length > 0)
+            {
+                SaveProgress();
+            }
         }
 
         /// <summary>新遊戲：舊存檔先備份成 save.bak.json，再清空章節記錄重新開始。</summary>
@@ -400,7 +450,11 @@ namespace AccessibleGridGame
 
             SaveGame.Delete();
             StoryView.ResetPlayedChapters();
+            StoryDecisionState.Reset();
+            DialogueProgress.Reset();
+            SideQuestProgress.Reset();
             PlayerProgress.Reset();
+            QuestRewards.Reset();
             PlayerInventory.Reset();
             PlayerSkills.Reset();
             mapView.ResetProgress();
@@ -422,7 +476,9 @@ namespace AccessibleGridGame
                 mapView.PlayerY,
                 StoryView.PlayedChapterNames,
                 mapView.DefeatedEncounterKeys,
-                PlayerSkills.Export());
+                PlayerSkills.Export(),
+                mapView.DefeatedNpcKeys,
+                StoryView.PlayedSideChapterNames);
 
             gameMenuView.ShowNotice(ok
                 ? "進度已儲存。"
@@ -443,7 +499,9 @@ namespace AccessibleGridGame
                 mapView.PlayerY,
                 StoryView.PlayedChapterNames,
                 mapView.DefeatedEncounterKeys,
-                PlayerSkills.Export());
+                PlayerSkills.Export(),
+                mapView.DefeatedNpcKeys,
+                StoryView.PlayedSideChapterNames);
         }
 
         private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)

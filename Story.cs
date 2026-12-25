@@ -16,10 +16,17 @@ namespace AccessibleGridGame
     {
         // 只要遊戲不關閉重開，播放過的劇情段落名稱都會被記在這裡
         private static readonly HashSet<string> playedChapters = new HashSet<string>();
+        private static readonly HashSet<string> playedSideChapters = new HashSet<string>();
         private static List<string> chapterOrder = new List<string>();
 
-        /// <summary>給存檔使用的已播放章節快照。</summary>
+        /// <summary>給存檔使用的已播放主線章節快照。</summary>
         public static IReadOnlyCollection<string> PlayedChapterNames => playedChapters;
+
+        /// <summary>給存檔使用的已播放支線章節快照，與主線章節完全分開。</summary>
+        public static IReadOnlyCollection<string> PlayedSideChapterNames => playedSideChapters;
+
+        public bool IsSideStory { get; private set; }
+        public string ActiveChapterName => chapterName;
 
         /// <summary>查詢某章節是否已播放（供地圖事件判斷用）。</summary>
         public static bool HasPlayedChapter(string chapterName)
@@ -45,10 +52,30 @@ namespace AccessibleGridGame
             }
         }
 
-        /// <summary>新遊戲時清空已播放章節。</summary>
+        /// <summary>讀檔時還原已播放支線章節。</summary>
+        public static void RestorePlayedSideChapters(IEnumerable<string> chapters)
+        {
+            playedSideChapters.Clear();
+            foreach (string chapter in chapters ?? Array.Empty<string>())
+            {
+                if (!string.IsNullOrWhiteSpace(chapter))
+                {
+                    playedSideChapters.Add(chapter);
+                }
+            }
+        }
+
+        /// <summary>支線章節是否已播放。</summary>
+        public static bool HasPlayedSideChapter(string chapterName)
+        {
+            return !string.IsNullOrWhiteSpace(chapterName) && playedSideChapters.Contains(chapterName);
+        }
+
+        /// <summary>新遊戲時清空已播放主線與支線章節。</summary>
         public static void ResetPlayedChapters()
         {
             playedChapters.Clear();
+            playedSideChapters.Clear();
         }
 
         /// <summary>
@@ -138,17 +165,17 @@ namespace AccessibleGridGame
             }
         }
 
-        private static string ResolveStoryPath()
+        private static string ResolveStoryPath(string fileName = "story.json")
         {
-            string jsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "story.json");
+            string jsonPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, fileName);
             if (File.Exists(jsonPath))
             {
                 return jsonPath;
             }
 
-            if (File.Exists("story.json"))
+            if (File.Exists(fileName))
             {
-                return "story.json";
+                return fileName;
             }
 
             return "";
@@ -165,6 +192,9 @@ namespace AccessibleGridGame
         private readonly Label lblDialogue;
         private readonly Label lblHint;
         private TeleportRequest? pendingTeleport;
+        private StoryChoice? activeChoice;
+        private int selectedChoiceIndex;
+        private bool awaitingChoice;
         private bool finished;
 
         // NAudio 播放狀態：等語音講完才接受換句，並用 token 擋掉上一句的遲到事件
@@ -176,6 +206,7 @@ namespace AccessibleGridGame
 
         /// <summary>劇情結束時通知主 Form；有傳送指令時一併帶過去。</summary>
         public event Action<TeleportRequest?>? Completed;
+        public event Action? DecisionChanged;
 
         public StoryView()
         {
@@ -207,12 +238,39 @@ namespace AccessibleGridGame
             StopVoice();
             BackgroundMusic.StopAllStorySlots();
             chapterName = targetChapter;
+            IsSideStory = false;
             currentEntries = new List<StoryEntry>();
             currentLines = new List<string?>();
             currentIndex = 0;
             activeMusicCue = null;
             activeSfx = new List<StorySfxCue>();
             pendingTeleport = null;
+            activeChoice = null;
+            selectedChoiceIndex = 0;
+            awaitingChoice = false;
+            finished = false;
+            UpdateDialogueAccessibility();
+            SetHint(DefaultHint);
+            lblDialogue.Focus();
+            LoadAndStartStory();
+        }
+
+        /// <summary>播放 side_story.json 的章節，不套用主線順序鎖，也不污染主線播放紀錄。</summary>
+        public void PlaySideStory(string targetChapter)
+        {
+            StopVoice();
+            BackgroundMusic.StopAllStorySlots();
+            chapterName = targetChapter;
+            IsSideStory = true;
+            currentEntries = new List<StoryEntry>();
+            currentLines = new List<string?>();
+            currentIndex = 0;
+            activeMusicCue = null;
+            activeSfx = new List<StorySfxCue>();
+            pendingTeleport = null;
+            activeChoice = null;
+            selectedChoiceIndex = 0;
+            awaitingChoice = false;
             finished = false;
             UpdateDialogueAccessibility();
             SetHint(DefaultHint);
@@ -249,15 +307,15 @@ namespace AccessibleGridGame
 
         /// <summary>依配音開關決定提示，避免配音關閉時還教玩家按 V。</summary>
         private static string DefaultHint => GameSettings.VoiceEnabled
-            ? "操作提示：Enter 下一句，R 用 NVDA 重聽文字，V 重聽配音"
-            : "操作提示：Enter 下一句，R 用 NVDA 重聽文字（配音已在設定中關閉）";
+            ? "操作提示：Enter 下一句／確認選項，選項用上下鍵或 1～4 選擇，R 重聽文字，V 重聽配音"
+            : "操作提示：Enter 下一句／確認選項，選項用上下鍵或 1～4 選擇，R 重聽文字（配音已關閉）";
 
         /// <summary>配音關閉時，朗讀畫面的無障礙說明不該再提到 V 鍵。</summary>
         private void UpdateDialogueAccessibility()
         {
             lblDialogue.AccessibleDescription = GameSettings.VoiceEnabled
-                ? "顯示目前劇情句子，按 Enter 換下一句，按 R 用 NVDA 重聽文字，按 V 重聽配音"
-                : "顯示目前劇情句子，按 Enter 換下一句，按 R 用 NVDA 重聽文字；配音已在設定中關閉";
+                ? "顯示劇情句子或選項；一般時按 Enter 下一句，出現選項時用上下鍵或 1 到 4 選擇並按 Enter 確認，按 R 重聽文字，按 V 重聽配音"
+                : "顯示劇情句子或選項；一般時按 Enter 下一句，出現選項時用上下鍵或 1 到 4 選擇並按 Enter 確認，按 R 重聽文字；配音已關閉";
         }
 
         /// <summary>停止目前語音並釋放資源，同時讓還在路上的完成事件失效。</summary>
@@ -411,16 +469,17 @@ namespace AccessibleGridGame
 
         private void LoadAndStartStory()
         {
-            // 1. 檢查這段劇情是否已經播放過（本次執行期間不重複觸發）
-            if (playedChapters.Contains(chapterName))
+            // 主線／支線各自記錄，支線章節不參與主線順序鎖。
+            HashSet<string> playedSet = IsSideStory ? playedSideChapters : playedChapters;
+            if (playedSet.Contains(chapterName))
             {
                 Say($"「{chapterName}」已經體驗過了，無法再次觸發（重開遊戲後重置）。");
                 Complete();
                 return;
             }
 
-            // 1.5 順序鎖：前一章沒看完，後面的先排隊，別插隊。
-            string? blockingChapter = GetBlockingChapter(chapterName);
+            // 主線遵守 story.json 章節順序；支線由任務狀態控制，不套主線順序鎖。
+            string? blockingChapter = IsSideStory ? null : GetBlockingChapter(chapterName);
             if (blockingChapter != null)
             {
                 Say($"現在還不能觸發「{chapterName}」，要先完成「{blockingChapter}」。");
@@ -428,11 +487,12 @@ namespace AccessibleGridGame
                 return;
             }
 
-            // 2. 讀取 story.json 檔案
-            string jsonPath = ResolveStoryPath();
+            // 2. 主線讀 story.json；支線獨立讀 side_story.json。
+            string storyFile = IsSideStory ? "side_story.json" : "story.json";
+            string jsonPath = ResolveStoryPath(storyFile);
             if (jsonPath.Length == 0)
             {
-                Say("找不到 story.json 劇情檔案！請確認檔案放在程式同目錄下。");
+                Say($"找不到 {storyFile} 劇情檔案！請確認檔案放在程式同目錄下。");
                 Complete();
                 return;
             }
@@ -446,12 +506,8 @@ namespace AccessibleGridGame
                     && chapterElement.ValueKind == JsonValueKind.Array)
                 {
                     currentEntries = TeleportEngine.ParseEntries(chapterElement);
-
-                    // 從結尾找出傳送指令（可在章節最後加入 { "teleport": {...} }）
-                    pendingTeleport = currentEntries.FindLast(e => e.IsTeleport)?.Teleport;
-
-                    // 只保留文字句子用來播放
-                    currentEntries = currentEntries.FindAll(e => !e.IsTeleport);
+                    pendingTeleport = null;
+                    RebuildCurrentLines();
 
                     // 配樂改由 story_music.json 決定：
                     // 整段播、某句開始、某句停止、音量與循環都是資料，不再是 C# 常數。
@@ -468,34 +524,21 @@ namespace AccessibleGridGame
                         sfxPlayer.Prepare(sfxCue.Sound);
                     }
 
-                    currentLines = new List<string?>();
-                    foreach (StoryEntry entry in currentEntries)
-                    {
-                        currentLines.Add(entry.Text);
-                    }
-
                     if (currentEntries.Count > 0)
                     {
                         currentIndex = 0;
-                        UpdateMusic();
-                        UpdateSfx();
-                        Say(currentEntries[0].Text ?? "", currentEntries[0].Voice);
-                    }
-                    else if (pendingTeleport != null)
-                    {
-                        // 章節只有傳送指令、沒有文字：直接通知主 Form 傳送
-                        Complete();
+                        ShowCurrentEntry();
                     }
                     else
                     {
-                        // 章節尚未撰寫（例如先留空佔位的「第二段」）：安全離開
+                        // 空章節不算完成；章節只含傳送指令時已在解析階段留下 pendingTeleport。
                         Say($"「{chapterName}」劇情尚未撰寫。");
                         Complete();
                     }
                 }
                 else
                 {
-                    Say($"在 story.json 中找不到「{chapterName}」的劇情資料。");
+                    Say($"在 {storyFile} 中找不到「{chapterName}」的劇情資料。");
                     Complete();
                 }
             }
@@ -508,21 +551,145 @@ namespace AccessibleGridGame
 
         private void Advance()
         {
+            awaitingChoice = false;
+            activeChoice = null;
             currentIndex++;
+            ShowCurrentEntry();
+        }
 
-            if (currentIndex < currentEntries.Count)
+        /// <summary>播放目前步驟；傳送自動記錄，旗標條件即時展開，選項則暫停等玩家輸入。</summary>
+        private void ShowCurrentEntry()
+        {
+            while (currentIndex < currentEntries.Count)
             {
+                StoryEntry entry = currentEntries[currentIndex];
+                if (entry.FlagCondition != null)
+                {
+                    List<StoryEntry> branch = StoryDecisionState.HasFlag(entry.FlagCondition.Flag)
+                        ? entry.FlagCondition.Then
+                        : entry.FlagCondition.Else;
+                    currentEntries.RemoveAt(currentIndex);
+                    currentEntries.InsertRange(currentIndex, branch);
+                    RebuildCurrentLines();
+                    continue;
+                }
+
+                if (entry.Teleport != null)
+                {
+                    pendingTeleport = entry.Teleport;
+                    currentIndex++;
+                    continue;
+                }
+
                 UpdateMusic();
                 UpdateSfx();
-                Say(currentEntries[currentIndex].Text ?? "", currentEntries[currentIndex].Voice);
+                if (entry.Choice != null)
+                {
+                    ShowChoice(entry.Choice);
+                }
+                else
+                {
+                    Say(entry.Text ?? "", entry.Voice);
+                }
+                return;
+            }
+
+            FinishChapter();
+        }
+
+        private void RebuildCurrentLines()
+        {
+            currentLines = currentEntries
+                .Select(entry => (string?)(entry.Text ?? entry.Choice?.Prompt ?? ""))
+                .ToList();
+        }
+
+        private void FinishChapter()
+        {
+            UpdateMusic();
+            if (IsSideStory)
+            {
+                playedSideChapters.Add(chapterName);
             }
             else
             {
-                UpdateMusic();
                 playedChapters.Add(chapterName);
-                Say("本段劇情結束。");
-                Complete();
             }
+            Say("本段劇情結束。");
+            Complete();
+        }
+
+        private void ShowChoice(StoryChoice choice)
+        {
+            if (choice.Options.Count == 0)
+            {
+                awaitingChoice = false;
+                activeChoice = null;
+                ScreenReader.Speak("劇情選項沒有任何可選項目，略過這個選項。", true);
+                Advance();
+                return;
+            }
+
+            awaitingChoice = true;
+            activeChoice = choice;
+            selectedChoiceIndex = 0;
+            SpeakChoiceSelection();
+        }
+
+        private void SpeakChoiceSelection()
+        {
+            if (!awaitingChoice || activeChoice == null || activeChoice.Options.Count == 0)
+            {
+                return;
+            }
+
+            string prompt = string.IsNullOrWhiteSpace(activeChoice.Prompt)
+                ? "請選擇一個選項。"
+                : activeChoice.Prompt.Trim();
+            string options = string.Join("。", activeChoice.Options.Select((option, index) =>
+                $"第 {index + 1} 個，{option.Text}"));
+            string selected = activeChoice.Options[selectedChoiceIndex].Text;
+            string text = $"{prompt} {options}。目前選擇第 {selectedChoiceIndex + 1} 個：{selected}。上下鍵選擇，Enter 確認，數字鍵 1 到 4 可直接選。";
+            lblDialogue.Text = $"{prompt}\r\n{string.Join("\r\n", activeChoice.Options.Select((option, index) =>
+                $"{(index == selectedChoiceIndex ? "目前選擇：" : "")} {index + 1}，{option.Text}"))}";
+            lblDialogue.AccessibleName = prompt;
+            lblDialogue.AccessibleDescription = text;
+            SetHint("劇情選項：上下鍵選擇，Enter 確認，數字鍵 1 到 4 直接選，R 重聽。");
+            ScreenReader.Speak(text, true);
+        }
+
+        private void MoveChoiceSelection(int delta)
+        {
+            if (!awaitingChoice || activeChoice == null || activeChoice.Options.Count == 0)
+            {
+                return;
+            }
+
+            selectedChoiceIndex = (selectedChoiceIndex + delta + activeChoice.Options.Count) % activeChoice.Options.Count;
+            SpeakChoiceSelection();
+        }
+
+        private void SelectChoice(int index)
+        {
+            if (!awaitingChoice || activeChoice == null || index < 0 || index >= activeChoice.Options.Count)
+            {
+                return;
+            }
+
+            StoryChoice choice = activeChoice;
+            StoryChoiceOption option = choice.Options[index];
+            awaitingChoice = false;
+            activeChoice = null;
+
+            string choiceKey = (IsSideStory ? "side:" : "main:") + choice.Id;
+            StoryDecisionState.RecordChoice(choiceKey, option.Id, option.SetFlags);
+            DecisionChanged?.Invoke();
+
+            currentEntries.RemoveAt(currentIndex);
+            List<StoryEntry> result = option.Result ?? new List<StoryEntry>();
+            currentEntries.InsertRange(currentIndex, result);
+            RebuildCurrentLines();
+            ShowCurrentEntry();
         }
 
         /// <summary>
@@ -600,6 +767,12 @@ namespace AccessibleGridGame
         /// <summary>R 鍵：中斷配音，改由 NVDA 把目前句子念一次（沒配音的句子也適用）。</summary>
         private void ReplayText()
         {
+            if (awaitingChoice)
+            {
+                SpeakChoiceSelection();
+                return;
+            }
+
             if (currentIndex >= currentEntries.Count)
             {
                 ScreenReader.Speak("已經是最後一句，按 Enter 結束本段劇情。");
@@ -619,6 +792,12 @@ namespace AccessibleGridGame
         /// <summary>V 鍵：重播目前句子的配音；沒有配音或檔案失效時自動降級回 NVDA 朗讀。</summary>
         private void ReplayVoice()
         {
+            if (awaitingChoice)
+            {
+                ScreenReader.Speak("選項目前沒有配音；按 R 重聽文字選項。", true);
+                return;
+            }
+
             if (currentIndex >= currentEntries.Count)
             {
                 ScreenReader.Speak("已經是最後一句，按 Enter 結束本段劇情。");
@@ -654,6 +833,53 @@ namespace AccessibleGridGame
         {
             if (finished)
             {
+                return;
+            }
+
+            if (awaitingChoice)
+            {
+                if (e.KeyCode == Keys.Up)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    MoveChoiceSelection(-1);
+                }
+                else if (e.KeyCode == Keys.Down)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    MoveChoiceSelection(1);
+                }
+                else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    SelectChoice(selectedChoiceIndex);
+                }
+                else if (e.KeyCode == Keys.D1 || e.KeyCode == Keys.NumPad1
+                    || e.KeyCode == Keys.D2 || e.KeyCode == Keys.NumPad2
+                    || e.KeyCode == Keys.D3 || e.KeyCode == Keys.NumPad3
+                    || e.KeyCode == Keys.D4 || e.KeyCode == Keys.NumPad4)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    int selected = e.KeyCode == Keys.D1 || e.KeyCode == Keys.NumPad1 ? 0
+                        : e.KeyCode == Keys.D2 || e.KeyCode == Keys.NumPad2 ? 1
+                        : e.KeyCode == Keys.D3 || e.KeyCode == Keys.NumPad3 ? 2
+                        : 3;
+                    SelectChoice(selected);
+                }
+                else if (e.KeyCode == Keys.R)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    SpeakChoiceSelection();
+                }
+                else
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                }
                 return;
             }
 

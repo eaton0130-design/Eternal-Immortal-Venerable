@@ -19,6 +19,9 @@ namespace DevForge
         private readonly Label lineInfo;
         private readonly Panel editPanel;
         private readonly TextBox editBox;
+        private readonly bool sideStory;
+        private string StoryFileName => sideStory ? "side_story.json" : "story.json";
+        private string StoryFilePath => sideStory ? Host.Project.SideStoryPath : Host.Project.StoryPath;
         private readonly Label musicInfo;
         private readonly Label sfxInfo;
 
@@ -33,8 +36,9 @@ namespace DevForge
         private bool sfxDirty;
         private int editingIndex = -1;
 
-        public StoryEditorView(ForgeForm host) : base(host, "劇情編輯")
+        public StoryEditorView(ForgeForm host, bool sideStory = false) : base(host, sideStory ? "支線劇情編輯" : "劇情編輯")
         {
+            this.sideStory = sideStory;
             chapterInfo = Ui.Label("章節", 28, true);
             musicInfo = Ui.Label("配樂：無", 28);
             musicInfo.AccessibleName = "本章配樂狀態";
@@ -55,7 +59,7 @@ namespace DevForge
                 WrapContents = true,
                 Padding = new Padding(2)
             };
-            chapterButtons.Controls.Add(Ui.Button("新增章節", "新增章節", "在 story.json 新增一個章節", (_, _) => AddChapter()));
+            chapterButtons.Controls.Add(Ui.Button("新增章節", "新增章節", $"在 {StoryFileName} 新增一個章節", (_, _) => AddChapter()));
             chapterButtons.Controls.Add(Ui.Button("重新命名", "重新命名章節", "重新命名目前選取的章節", (_, _) => RenameChapter()));
             chapterButtons.Controls.Add(Ui.Button("刪除章節", "刪除章節", "刪除目前選取的章節（會先確認）", (_, _) => DeleteChapter()));
             chapterButtons.Controls.Add(Ui.Button("配樂… (B)", "章節配樂", "設定目前章節的背景音樂、開始句、結束句與音量", (_, _) => EditMusic()));
@@ -74,7 +78,7 @@ namespace DevForge
             leftPanel.Controls.Add(chapterInfo);
 
             lineInfo = Ui.Label("句子", 28, true);
-            lineList = Ui.ListBox("句子清單", "Enter 編輯，Space 朗讀，Delete 刪除，Ctrl+V 貼上剪貼簿文字");
+            lineList = Ui.ListBox("劇情步驟清單", "Enter 編輯句子、選項或旗標條件；Space 朗讀／摘要；Delete 刪除，Ctrl+V 貼上文字");
             Ui.EnableActivateKey(chapterList, () => lineList.Focus());
             chapterList.KeyDown += (_, e) =>
             {
@@ -101,7 +105,9 @@ namespace DevForge
                 Ui.Button("刪除句子", "刪除句子", "刪除目前選取的句子", (_, _) => DeleteLine()),
                 Ui.Button("上移", "上移句子", "把目前句子往前移", (_, _) => MoveLine(-1)),
                 Ui.Button("下移", "下移句子", "把目前句子往後移", (_, _) => MoveLine(1)),
-                Ui.Button("插入傳送", "插入傳送指令", "在章節最後插入一個傳送指令", (_, _) => InsertTeleport()));
+                Ui.Button("插入傳送", "插入傳送指令", "在目前位置插入傳送指令", (_, _) => InsertTeleport()),
+                Ui.Button("插入選項", "插入劇情選項", "在目前位置插入最多四個分支選項", (_, _) => InsertChoice()),
+                Ui.Button("插入旗標條件", "插入旗標條件", "依玩家先前選過的劇情旗標插入 then／else 分支", (_, _) => InsertFlagCondition()));
 
             editPanel = new Panel
             {
@@ -213,10 +219,14 @@ namespace DevForge
 
             if (dirty)
             {
-                string? backup = Host.Project.Backup(Host.Project.StoryPath);
-                if (!Host.Project.SaveStory(story, out string? error))
+                string? backup = Host.Project.Backup(StoryFilePath);
+                string? error;
+                bool saved = sideStory
+                    ? Host.Project.SaveSideStory(story, out error)
+                    : Host.Project.SaveStory(story, out error);
+                if (!saved)
                 {
-                    Host.Announce("儲存 story.json 失敗：" + error);
+                    Host.Announce($"儲存 {StoryFileName} 失敗：" + error);
                     return;
                 }
 
@@ -256,10 +266,13 @@ namespace DevForge
 
         private void LoadStory()
         {
-            story = Host.Project.LoadStory(out string? error);
+            string? error;
+            story = sideStory
+                ? Host.Project.LoadSideStory(out error)
+                : Host.Project.LoadStory(out error);
             if (story == null)
             {
-                Host.Announce(error ?? "讀取 story.json 失敗。");
+                Host.Announce(error ?? $"讀取 {StoryFileName} 失敗。");
                 return;
             }
 
@@ -628,7 +641,17 @@ namespace DevForge
                 return;
             }
 
-            Host.Announce(StoryNode.GetText(array[index]));
+            if (StoryNode.TryGetChoice(array[index], out JsonObject? choice) && choice != null)
+            {
+                string[] options = choice["options"] is JsonArray choiceOptions
+                    ? choiceOptions.Select((option, optionIndex) =>
+                        $"第 {optionIndex + 1} 個，{(option as JsonObject)?["text"]?.GetValue<string>() ?? "未填文字"}").ToArray()
+                    : Array.Empty<string>();
+                Host.Announce($"劇情選項：{choice["prompt"]?.GetValue<string>() ?? "未填問題"}。{string.Join("。", options)}");
+                return;
+            }
+
+            Host.Announce(StoryNode.Describe(array[index]));
         }
 
         private void BeginEdit()
@@ -638,6 +661,32 @@ namespace DevForge
             if (array == null || index < 0 || index >= array.Count)
             {
                 Host.Announce("請先選一句。");
+                return;
+            }
+
+            if (StoryNode.TryGetChoice(array[index], out JsonObject? choice) && choice != null)
+            {
+                JsonObject? editedChoice = StoryChoiceDialog.Edit(this, choice, CollectChoiceIds());
+                if (editedChoice != null)
+                {
+                    array[index] = editedChoice;
+                    MarkDirty();
+                    RefreshLines(index);
+                    Host.Announce("劇情選項已更新，記得按 Ctrl+S 儲存。");
+                }
+                return;
+            }
+
+            if (StoryNode.TryGetFlagCondition(array[index], out JsonObject? condition) && condition != null)
+            {
+                JsonObject? editedCondition = StoryConditionDialog.Edit(this, condition, CollectFlags());
+                if (editedCondition != null)
+                {
+                    array[index] = editedCondition;
+                    MarkDirty();
+                    RefreshLines(index);
+                    Host.Announce("旗標條件已更新，記得按 Ctrl+S 儲存。");
+                }
                 return;
             }
 
@@ -807,6 +856,108 @@ namespace DevForge
             MarkDirty();
             RefreshLines(target);
             Host.SetStatus($"第 {index + 1} 句已移到第 {target + 1} 句。");
+        }
+
+        private void InsertChoice()
+        {
+            JsonArray? array = CurrentArray;
+            if (array == null)
+            {
+                return;
+            }
+
+            JsonObject? choice = StoryChoiceDialog.Edit(this, null, CollectChoiceIds());
+            if (choice == null)
+            {
+                return;
+            }
+
+            int index = lineList.SelectedIndex >= 0 ? lineList.SelectedIndex + 1 : array.Count;
+            array.Insert(index, choice);
+            MarkDirty();
+            RefreshLines(index);
+            Host.Announce("已插入劇情選項。選項最多四個，記得按 Ctrl+S 儲存。");
+        }
+
+        private void InsertFlagCondition()
+        {
+            JsonArray? array = CurrentArray;
+            if (array == null)
+            {
+                return;
+            }
+
+            JsonObject? condition = StoryConditionDialog.Edit(this, null, CollectFlags());
+            if (condition == null)
+            {
+                return;
+            }
+
+            int index = lineList.SelectedIndex >= 0 ? lineList.SelectedIndex + 1 : array.Count;
+            array.Insert(index, condition);
+            MarkDirty();
+            RefreshLines(index);
+            Host.Announce("已插入旗標條件分支，記得 Ctrl+S 儲存。");
+        }
+
+        private List<string> CollectChoiceIds()
+        {
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectStoryMetadata(story, ids, null);
+            return ids.ToList();
+        }
+
+        private List<string> CollectFlags()
+        {
+            var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectStoryMetadata(story, null, flags);
+            JsonObject? otherStory = sideStory
+                ? Host.Project.LoadStory(out _)
+                : Host.Project.LoadSideStory(out _);
+            CollectStoryMetadata(otherStory, null, flags);
+            return flags.OrderBy(flag => flag, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static void CollectStoryMetadata(JsonNode? node, HashSet<string>? choiceIds, HashSet<string>? flags)
+        {
+            if (node is JsonObject obj)
+            {
+                if (obj["choice"] is JsonObject choice)
+                {
+                    string id = choice["id"]?.GetValue<string>() ?? "";
+                    if (id.Length > 0) choiceIds?.Add(id);
+                    if (choice["options"] is JsonArray options)
+                    {
+                        foreach (JsonNode? optionNode in options)
+                        {
+                            if (optionNode is JsonObject option && option["setFlags"] is JsonArray setFlags)
+                            {
+                                foreach (JsonNode? flagNode in setFlags)
+                                {
+                                    string flag = flagNode?.GetValue<string>() ?? "";
+                                    if (flag.Length > 0) flags?.Add(flag);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (obj["ifFlag"] is JsonValue flagValue && flagValue.TryGetValue<string>(out string? flagName)
+                    && !string.IsNullOrWhiteSpace(flagName))
+                {
+                    flags?.Add(flagName.Trim());
+                }
+                foreach (KeyValuePair<string, JsonNode?> pair in obj)
+                {
+                    CollectStoryMetadata(pair.Value, choiceIds, flags);
+                }
+            }
+            else if (node is JsonArray array)
+            {
+                foreach (JsonNode? item in array)
+                {
+                    CollectStoryMetadata(item, choiceIds, flags);
+                }
+            }
         }
 
         private void InsertTeleport()

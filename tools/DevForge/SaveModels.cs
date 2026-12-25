@@ -25,6 +25,15 @@ namespace DevForge
         public List<string> InventoryItems { get; set; } = new List<string>();
         public string? EquippedItemId { get; set; }
         public List<string> UnlockedSkills { get; set; } = new List<string>();
+        public List<string> ClaimedQuestIds { get; set; } = new List<string>();
+        public List<string> PlayedDialogueIds { get; set; } = new List<string>();
+        public List<string> DefeatedNpcIds { get; set; } = new List<string>();
+        public List<string> StartedSideQuestIds { get; set; } = new List<string>();
+        public List<string> SideQuestObjectiveIds { get; set; } = new List<string>();
+        public List<string> CompletedSideQuestIds { get; set; } = new List<string>();
+        public List<string> PlayedSideChapters { get; set; } = new List<string>();
+        public Dictionary<string, string> StoryChoices { get; set; } = new Dictionary<string, string>();
+        public List<string> StoryFlags { get; set; } = new List<string>();
         public DateTime SavedAt { get; set; } = DateTime.Now;
     }
 
@@ -62,6 +71,15 @@ namespace DevForge
                 data.DefeatedEncounters ??= new List<string>();
                 data.InventoryItems ??= new List<string>();
                 data.UnlockedSkills ??= new List<string>();
+                data.ClaimedQuestIds ??= new List<string>();
+                data.PlayedDialogueIds ??= new List<string>();
+                data.DefeatedNpcIds ??= new List<string>();
+                data.StartedSideQuestIds ??= new List<string>();
+                data.SideQuestObjectiveIds ??= new List<string>();
+                data.CompletedSideQuestIds ??= new List<string>();
+                data.PlayedSideChapters ??= new List<string>();
+                data.StoryChoices ??= new Dictionary<string, string>();
+                data.StoryFlags ??= new List<string>();
                 return data;
             }
             catch (Exception ex)

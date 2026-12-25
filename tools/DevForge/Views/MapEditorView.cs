@@ -116,11 +116,11 @@ namespace DevForge
                 ScrollBars = ScrollBars.Vertical,
                 Font = Ui.BaseFont,
                 AccessibleName = "格子詳細資訊",
-                AccessibleDescription = "顯示目前地圖、游標座標、地點與事件內容"
+                AccessibleDescription = "顯示目前地圖、游標座標、地點、NPC 與事件內容"
             };
 
             var hint = Ui.Label(
-                "方向鍵移動。W 牆壁、E 事件、Ctrl+C 複製事件、Ctrl+V 貼上事件、Shift+V 切換貼上模式、L 地點、T 設起點、G 跳座標、D 事件雷達、M 音樂、F 腳步聲、P 地圖屬性、I 播報地圖資訊、Delete 清除、Ctrl+S 儲存。",
+                "方向鍵移動。W 牆壁、E 事件、N NPC、Ctrl+C 複製事件、Ctrl+V 貼上事件、Shift+V 切換貼上模式、L 地點、T 設起點、G 跳座標、D 事件雷達、M 音樂、F 腳步聲、P 地圖屬性、I 播報地圖資訊、Delete 清除、Ctrl+S 儲存。",
                 40);
 
             Controls.Add(pad);
@@ -296,6 +296,12 @@ namespace DevForge
                 parts.Add($"地點：{location.Name}");
             }
 
+            NpcDef? npc = map.NpcAt(x, y);
+            if (npc != null)
+            {
+                parts.Add($"NPC：{npc.Name}（{NpcActionText(npc.ActionType)}）");
+            }
+
             EventDef? ev = map.EventAt(x, y);
             if (ev != null)
             {
@@ -303,6 +309,20 @@ namespace DevForge
             }
 
             return string.Join("，", parts) + "。";
+        }
+
+        /// <summary>跟 NPC 編輯對話框的下拉選單用同一套字眼。</summary>
+        private static string NpcActionText(string? actionType)
+        {
+            return actionType switch
+            {
+                "chapter" => "觸發主線劇情",
+                "dialogue" => "一般對話",
+                "side_quest" => "支線任務互動",
+                "challenge_unlimited" => "無限挑戰（不給經驗）",
+                "challenge_once" => "挑戰一次（勝利給經驗）",
+                _ => "未設定互動類型"
+            };
         }
 
         /// <summary>跟事件對話框的下拉選單用同一套字眼，NVDA 聽起來才一致。</summary>
@@ -322,6 +342,11 @@ namespace DevForge
             if (!string.IsNullOrWhiteSpace(ev.Message))
             {
                 pieces.Add("對話：" + ev.Message);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ev.QuestObjectiveQuestId))
+            {
+                pieces.Add("支線任務事件目標：" + ev.QuestObjectiveQuestId);
             }
 
             // 戰鬥遭遇也要念得出來，否則複製怪物事件時 NVDA 只會說「有事件」。
@@ -421,7 +446,7 @@ namespace DevForge
             builder.AppendLine(map.RandomEncounterRate > 0
                 ? $"隨機遇敵：每步 {map.RandomEncounterRate}% ，{map.RandomEncounters.Count} 組"
                 : "隨機遇敵：關閉");
-            builder.AppendLine($"牆壁 {map.Walls.Count} 格、地點 {map.Locations.Count} 個、事件 {map.Events.Count} 個");
+            builder.AppendLine($"牆壁 {map.Walls.Count} 格、地點 {map.Locations.Count} 個、NPC {map.Npcs?.Count ?? 0} 個、事件 {map.Events.Count} 個");
             builder.AppendLine();
             builder.AppendLine($"游標：({pad.CellX},{pad.CellY})");
 
@@ -433,6 +458,45 @@ namespace DevForge
                 if (!string.IsNullOrWhiteSpace(location.Description))
                 {
                     builder.AppendLine(location.Description);
+                }
+            }
+
+            NpcDef? npc = map.NpcAt(pad.CellX, pad.CellY);
+            if (npc != null)
+            {
+                builder.AppendLine();
+                builder.AppendLine("NPC：" + npc.Name + "（" + NpcActionText(npc.ActionType) + "）");
+                if (!string.IsNullOrWhiteSpace(npc.Description))
+                {
+                    builder.AppendLine(npc.Description);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.Chapter))
+                {
+                    builder.AppendLine("劇情章節：" + npc.Chapter);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.DialogueId))
+                {
+                    builder.AppendLine("一般對話：" + npc.DialogueId);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.QuestId))
+                {
+                    builder.AppendLine("支線任務：" + npc.QuestId);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.MissingItemDialogueId))
+                {
+                    builder.AppendLine("物品不足回應：" + npc.MissingItemDialogueId);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.EnemyId))
+                {
+                    builder.AppendLine("挑戰敵人：" + npc.EnemyId);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.Intro))
+                {
+                    builder.AppendLine("開場提示：" + npc.Intro);
+                }
+                if (!string.IsNullOrWhiteSpace(npc.WinMessage))
+                {
+                    builder.AppendLine("勝利訊息：" + npc.WinMessage);
                 }
             }
 
@@ -551,6 +615,9 @@ namespace DevForge
                     break;
                 case Keys.E:
                     EditEvent();
+                    break;
+                case Keys.N:
+                    EditNpc();
                     break;
                 case Keys.L:
                     EditLocation();
@@ -964,6 +1031,7 @@ namespace DevForge
         {
             // 故意不檢查 RemoveAfterWin：它預設就是 true，加進來會讓所有事件都被當成「非空」。
             return string.IsNullOrWhiteSpace(ev.Chapter)
+                   && string.IsNullOrWhiteSpace(ev.QuestObjectiveQuestId)
                    && string.IsNullOrWhiteSpace(ev.Message)
                    && string.IsNullOrWhiteSpace(ev.GiveItem)
                    && string.IsNullOrWhiteSpace(ev.Sfx)
@@ -1019,6 +1087,36 @@ namespace DevForge
             Host.SetStatus("地點已更新，記得按 Ctrl+S 儲存。");
         }
 
+        private void EditNpc()
+        {
+            MapDef? map = CurrentMap;
+            if (map == null)
+            {
+                return;
+            }
+
+            int x = pad.CellX;
+            int y = pad.CellY;
+            NpcDef source = map.NpcAt(x, y)?.Clone() ?? new NpcDef { X = x, Y = y, Name = "" };
+
+            NpcDef? edited = NpcEditDialog.Edit(this, source, Host.Project, $"編輯 NPC（X {x}，Y {y}）");
+            if (edited == null)
+            {
+                return;
+            }
+
+            edited.X = x;
+            edited.Y = y;
+            map.Npcs ??= new List<NpcDef>();
+            map.Npcs.RemoveAll(n => n.X == x && n.Y == y);
+            map.Npcs.Add(edited);
+
+            MarkDirty();
+            pad.Invalidate();
+            UpdateCellInfo();
+            Host.SetStatus($"NPC「{edited.Name}」已更新，記得按 Ctrl+S 儲存。");
+        }
+
         private void EditAtCell()
         {
             MapDef? map = CurrentMap;
@@ -1031,13 +1129,17 @@ namespace DevForge
             {
                 EditEvent();
             }
+            else if (map.NpcAt(pad.CellX, pad.CellY) != null)
+            {
+                EditNpc();
+            }
             else if (map.LocationAt(pad.CellX, pad.CellY) != null)
             {
                 EditLocation();
             }
             else
             {
-                Host.Announce("這格沒有事件或地點。按 E 新增事件，按 L 新增地點。");
+                Host.Announce("這格沒有事件、NPC 或地點。按 E 新增事件，按 N 新增 NPC，按 L 新增地點。");
             }
         }
 
@@ -1171,6 +1273,22 @@ namespace DevForge
                 return;
             }
 
+            NpcDef? npc = map.NpcAt(x, y);
+            if (npc != null)
+            {
+                if (!Ui.Confirm(this, "清除 NPC", $"確定清除 ({x},{y}) 的 NPC「{npc.Name}」？"))
+                {
+                    return;
+                }
+
+                map.Npcs?.Remove(npc);
+                MarkDirty();
+                pad.Invalidate();
+                UpdateCellInfo();
+                Host.SetStatus("NPC 已清除。");
+                return;
+            }
+
             if (map.IsWall(x, y))
             {
                 map.Walls.RemoveAll(w => w.X == x && w.Y == y);
@@ -1301,6 +1419,7 @@ namespace DevForge
                 map.Walls.RemoveAll(w => w.X < 0 || w.Y < 0 || w.X >= map.Width || w.Y >= map.Height);
                 map.Locations.RemoveAll(l => l.X < 0 || l.Y < 0 || l.X >= map.Width || l.Y >= map.Height);
                 map.Events.RemoveAll(e => e.X < 0 || e.Y < 0 || e.X >= map.Width || e.Y >= map.Height);
+                map.Npcs?.RemoveAll(n => n.X < 0 || n.Y < 0 || n.X >= map.Width || n.Y >= map.Height);
             }
 
             loading = true;
@@ -1318,7 +1437,7 @@ namespace DevForge
             var notes = new List<string>();
             if (result.TrimOutOfBounds)
             {
-                notes.Add($"移除了超出範圍的牆壁 {result.TrimmedWalls} 格、地點 {result.TrimmedLocations} 個、事件 {result.TrimmedEvents} 個");
+                notes.Add($"移除了超出範圍的牆壁 {result.TrimmedWalls} 格、地點 {result.TrimmedLocations} 個、NPC {result.TrimmedNpcs} 個、事件 {result.TrimmedEvents} 個");
             }
 
             if (result.StartAdjusted)
@@ -1402,7 +1521,7 @@ namespace DevForge
                 $"地圖「{map.Name}」，{map.Width} 乘 {map.Height}，起點 X {map.Start.X}，Y {map.Start.Y}。"
                 + $"音樂：{AudioText(map.Music)}。腳步聲：{AudioText(map.Footstep)}。"
                 + randomText
-                + $"牆壁 {map.Walls.Count} 格，地點 {map.Locations.Count} 個，事件 {map.Events.Count} 個。");
+                + $"牆壁 {map.Walls.Count} 格，地點 {map.Locations.Count} 個，NPC {map.Npcs?.Count ?? 0} 個，事件 {map.Events.Count} 個。");
         }
 
         private static string AudioText(string? path)

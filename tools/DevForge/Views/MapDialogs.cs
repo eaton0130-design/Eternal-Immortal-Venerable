@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Windows.Forms;
 
 namespace DevForge
@@ -200,6 +201,402 @@ namespace DevForge
         }
     }
 
+    /// <summary>
+    /// 地圖 NPC 編輯：互動類型、劇情章節、支線對話、挑戰敵人全部用下拉式清單選擇。
+    /// 五種類型：chapter / dialogue / side_quest / challenge_unlimited / challenge_once。
+    /// </summary>
+    internal sealed class NpcEditDialog : Form
+    {
+        private static readonly string[] ActionLabels =
+        {
+            "觸發劇情章節（播完不重播）",
+            "一般對話（逐句播放）",
+            "支線任務（依任務階段播放 side_story.json）",
+            "無限挑戰（不給經驗）",
+            "挑戰一次（勝利給經驗）"
+        };
+
+        private static readonly string[] ActionValues =
+        {
+            "chapter",
+            "dialogue",
+            "side_quest",
+            "challenge_unlimited",
+            "challenge_once"
+        };
+
+        private readonly TextBox nameBox;
+        private readonly TextBox descriptionBox;
+        private readonly ComboBox actionCombo;
+        private readonly ComboBox questCombo;
+        private readonly ComboBox missingItemDialogueCombo;
+        private readonly Dictionary<string, string> questIdsByLabel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> questTypesById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> missingItemDialogueIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly ComboBox chapterCombo;
+        private readonly ComboBox dialogueCombo;
+        private readonly ComboBox enemyCombo;
+        private readonly TextBox introBox;
+        private readonly TextBox winBox;
+        private readonly Dictionary<string, string> enemyIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> dialogueIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly NpcDef working;
+
+        private NpcEditDialog(NpcDef source, ForgeProject project, string title)
+        {
+            working = source.Clone();
+            Text = title;
+            Font = Ui.BaseFont;
+            StartPosition = FormStartPosition.CenterParent;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MinimizeBox = false;
+            MaximizeBox = false;
+            ShowInTaskbar = false;
+            ClientSize = new Size(620, 660);
+
+            int tab = 0;
+
+            Controls.Add(Fields.Text("NPC 名稱（NVDA 會念這個）", 16, 10, 280));
+            nameBox = Fields.Input("NPC 名稱", 16, 34, 280);
+            nameBox.Text = working.Name;
+            nameBox.TabIndex = tab++;
+            Controls.Add(nameBox);
+
+            Controls.Add(Fields.Text("出場描述（走到這格時會一起播報）", 310, 10, 290));
+            descriptionBox = Fields.Input("NPC 描述", 310, 34, 290);
+            descriptionBox.Text = working.Description ?? "";
+            descriptionBox.TabIndex = tab++;
+            Controls.Add(descriptionBox);
+
+            Controls.Add(Fields.Text("互動類型（下拉選擇，決定下面要用哪一組設定）", 16, 76, 580));
+            actionCombo = Fields.Combo("NPC 互動類型", 16, 100, 580);
+            actionCombo.Items.AddRange(ActionLabels);
+            int actionIndex = Array.IndexOf(ActionValues, working.ActionType ?? "chapter");
+            actionCombo.SelectedIndex = actionIndex < 0 ? 0 : actionIndex;
+            actionCombo.AccessibleDescription = "下拉選擇：觸發主線劇情、一般閒聊、支線任務流程、無限挑戰不給經驗、一般一次性挑戰勝利給經驗";
+            actionCombo.TabIndex = tab++;
+            actionCombo.SelectedIndexChanged += (_, _) => SyncEnabled();
+            Controls.Add(actionCombo);
+
+            Controls.Add(Fields.Text("支線任務（互動類型＝支線任務時生效）", 16, 152, 580));
+            questCombo = Fields.Combo("NPC 支線任務", 16, 176, 580);
+            questCombo.Items.Add("(不使用)");
+            QuestCatalogFile? questCatalog = project.LoadQuests(out _);
+            if (questCatalog != null)
+            {
+                foreach (QuestDef quest in questCatalog.Side)
+                {
+                    string label = $"{quest.Title}（{quest.Id}）";
+                    questIdsByLabel[label] = quest.Id;
+                    questTypesById[quest.Id] = quest.SideQuestType;
+                    questCombo.Items.Add(label);
+                }
+            }
+            string? questLabel = questIdsByLabel.FirstOrDefault(pair =>
+                string.Equals(pair.Value, working.QuestId, StringComparison.OrdinalIgnoreCase)).Key;
+            if (!string.IsNullOrWhiteSpace(working.QuestId) && questLabel == null)
+            {
+                questLabel = $"未知任務（{working.QuestId}）";
+                questIdsByLabel[questLabel] = working.QuestId;
+                questCombo.Items.Add(questLabel);
+            }
+            questCombo.SelectedIndex = string.IsNullOrWhiteSpace(questLabel) ? 0 : questCombo.Items.IndexOf(questLabel);
+            questCombo.AccessibleDescription = "下拉選擇 quests.json 的支線任務；接取、目標和交付階段由該任務設定決定";
+            questCombo.TabIndex = tab++;
+            questCombo.SelectedIndexChanged += (_, _) => SyncEnabled();
+            Controls.Add(questCombo);
+
+            Controls.Add(Fields.Text("物品不足時的 NPC 回應（item_return 類型必填，台詞在 dialogues.json 編）", 16, 208, 580));
+            missingItemDialogueCombo = Fields.Combo("NPC 物品不足回應", 16, 232, 580);
+            missingItemDialogueCombo.Items.Add("(不使用)");
+            Dictionary<string, DialogueDef>? fallbackDialogues = project.LoadDialogues(out _);
+            if (fallbackDialogues != null)
+            {
+                foreach (string dialogueId in fallbackDialogues.Keys.OrderBy(id => id, StringComparer.Ordinal))
+                {
+                    // 物品不足回應用獨立的 label 表；跟一般對話共用會讓兩個下拉的選取互相污染。
+                    if (!missingItemDialogueIdsByLabel.ContainsKey(dialogueId))
+                    {
+                        missingItemDialogueIdsByLabel[dialogueId] = dialogueId;
+                        missingItemDialogueCombo.Items.Add(dialogueId);
+                    }
+                }
+            }
+            string? missingDialogueLabel = missingItemDialogueIdsByLabel.FirstOrDefault(pair =>
+                string.Equals(pair.Value, working.MissingItemDialogueId, StringComparison.Ordinal)).Key;
+            if (!string.IsNullOrWhiteSpace(working.MissingItemDialogueId) && missingDialogueLabel == null)
+            {
+                missingDialogueLabel = $"未知對話（{working.MissingItemDialogueId}）";
+                missingItemDialogueIdsByLabel[missingDialogueLabel] = working.MissingItemDialogueId;
+                missingItemDialogueCombo.Items.Add(missingDialogueLabel);
+            }
+            missingItemDialogueCombo.SelectedIndex = string.IsNullOrWhiteSpace(missingDialogueLabel)
+                ? 0
+                : missingItemDialogueCombo.Items.IndexOf(missingDialogueLabel);
+            missingItemDialogueCombo.AccessibleDescription = "選擇背包缺少任務物品時 NPC 要播放的一般對話；對話內容由 dialogues.json 編輯";
+            missingItemDialogueCombo.TabIndex = tab++;
+            Controls.Add(missingItemDialogueCombo);
+
+            Controls.Add(Fields.Text("主線劇情章節（chapter 類型生效）", 16, 264, 580));
+            chapterCombo = Fields.Combo("NPC 劇情章節", 16, 288, 580);
+            chapterCombo.Items.Add("(不使用)");
+            JsonObject? story = project.LoadStory(out _);
+            if (story != null)
+            {
+                foreach (string chapter in story.Select(pair => pair.Key))
+                {
+                    chapterCombo.Items.Add(chapter);
+                }
+            }
+            SetComboValue(chapterCombo, working.Chapter);
+            chapterCombo.AccessibleDescription = "播完選取的章節後，這個 NPC 的劇情就視為已觸發，不會重播";
+            chapterCombo.TabIndex = tab++;
+            Controls.Add(chapterCombo);
+
+            Controls.Add(Fields.Text("一般對話（互動類型＝一般對話時生效，來自 dialogues.json）", 16, 340, 580));
+            dialogueCombo = Fields.Combo("NPC 對話", 16, 364, 580);
+            dialogueCombo.Items.Add("(不使用)");
+            Dictionary<string, DialogueDef>? dialogues = project.LoadDialogues(out _);
+            if (dialogues != null)
+            {
+                foreach (string id in dialogues.Keys.OrderBy(k => k, StringComparer.Ordinal))
+                {
+                    DialogueDef def = dialogues[id];
+                    string label = string.IsNullOrWhiteSpace(def.QuestId)
+                        ? id
+                        : $"{id}（綁定任務 {def.QuestId}）";
+                    dialogueIdsByLabel[label] = id;
+                    dialogueCombo.Items.Add(label);
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(working.DialogueId))
+            {
+                string? match = dialogueIdsByLabel.FirstOrDefault(pair =>
+                    string.Equals(pair.Value, working.DialogueId, StringComparison.Ordinal)).Key;
+                dialogueCombo.SelectedIndex = match == null ? 0 : dialogueCombo.Items.IndexOf(match);
+            }
+            else
+            {
+                dialogueCombo.SelectedIndex = 0;
+            }
+            dialogueCombo.AccessibleDescription = "下拉選擇 NPC 要講的一般對話；支線任務流程請改用支線任務互動類型";
+            dialogueCombo.TabIndex = tab++;
+            Controls.Add(dialogueCombo);
+
+            Controls.Add(Fields.Text("挑戰敵人（互動類型＝無限挑戰或挑戰一次時生效）", 16, 416, 580));
+            enemyCombo = Fields.Combo("NPC 挑戰敵人", 16, 440, 580);
+            enemyCombo.Items.Add("(不使用)");
+            EnemyCatalogFile? enemies = project.LoadEnemies(out _);
+            if (enemies != null)
+            {
+                foreach (EnemyDef enemy in enemies.Enemies)
+                {
+                    string label = enemy.ToString();
+                    enemyIdsByLabel[label] = enemy.Id;
+                    enemyCombo.Items.Add(label);
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(working.EnemyId))
+            {
+                string? match = enemyIdsByLabel.FirstOrDefault(pair =>
+                    string.Equals(pair.Value, working.EnemyId, StringComparison.OrdinalIgnoreCase)).Key;
+                enemyCombo.SelectedIndex = match == null ? 0 : enemyCombo.Items.IndexOf(match);
+            }
+            else
+            {
+                enemyCombo.SelectedIndex = 0;
+            }
+            enemyCombo.AccessibleDescription = "下拉選擇 enemies.json 的敵人；無限挑戰不發經驗，挑戰一次勝利才發";
+            enemyCombo.TabIndex = tab++;
+            Controls.Add(enemyCombo);
+
+            Controls.Add(Fields.Text("開場提示（留空自動套用預設句）", 16, 472, 580));
+            introBox = Fields.Input("挑戰開場提示", 16, 496, 580);
+            introBox.Text = working.Intro ?? "";
+            introBox.TabIndex = tab++;
+            Controls.Add(introBox);
+
+            Controls.Add(Fields.Text("勝利訊息（留空自動套用預設句）", 16, 524, 580));
+            winBox = Fields.Input("挑戰勝利訊息", 16, 548, 580);
+            winBox.Text = working.WinMessage ?? "";
+            winBox.TabIndex = tab++;
+            Controls.Add(winBox);
+
+            var ok = new Button
+            {
+                Text = "確定(&O)",
+                Location = new Point(400, 600),
+                Size = new Size(96, 34),
+                Font = Ui.BaseFont,
+                AccessibleName = "確定",
+                TabIndex = tab++
+            };
+            ok.Click += (_, _) => Confirm();
+
+            var cancel = new Button
+            {
+                Text = "取消(&C)",
+                DialogResult = DialogResult.Cancel,
+                Location = new Point(508, 600),
+                Size = new Size(96, 34),
+                Font = Ui.BaseFont,
+                AccessibleName = "取消",
+                TabIndex = tab++
+            };
+
+            Controls.Add(ok);
+            Controls.Add(cancel);
+            AcceptButton = ok;
+            CancelButton = cancel;
+            ActiveControl = nameBox;
+            SyncEnabled();
+        }
+
+        public NpcDef? Result { get; private set; }
+
+        public static NpcDef? Edit(IWin32Window owner, NpcDef source, ForgeProject project, string title)
+        {
+            using var dialog = new NpcEditDialog(source, project, title);
+            return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Result : null;
+        }
+
+        private void SyncEnabled()
+        {
+            string action = SelectedAction();
+            chapterCombo.Enabled = action == "chapter";
+            dialogueCombo.Enabled = action == "dialogue";
+            questCombo.Enabled = action == "side_quest";
+            missingItemDialogueCombo.Enabled = action == "side_quest" && SelectedQuestType() == "item_return";
+            bool challenge = action == "challenge_unlimited" || action == "challenge_once";
+            enemyCombo.Enabled = challenge;
+            introBox.Enabled = challenge;
+            winBox.Enabled = challenge;
+        }
+
+        private string SelectedAction()
+        {
+            int index = actionCombo.SelectedIndex;
+            return index >= 0 && index < ActionValues.Length ? ActionValues[index] : "chapter";
+        }
+
+        private string SelectedQuestType()
+        {
+            if (questCombo.SelectedIndex <= 0 || questCombo.SelectedItem == null
+                || !questIdsByLabel.TryGetValue(questCombo.SelectedItem.ToString() ?? "", out string? questId))
+            {
+                return "";
+            }
+
+            return questTypesById.TryGetValue(questId, out string? type) ? type : "";
+        }
+
+        private static void SetComboValue(ComboBox combo, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                combo.SelectedIndex = 0;
+                return;
+            }
+
+            int index = combo.Items.IndexOf(value.Trim());
+            combo.SelectedIndex = index < 0 ? 0 : index;
+        }
+
+        private static string? SelectedValue(ComboBox combo)
+        {
+            return combo.SelectedIndex <= 0 || combo.SelectedItem == null
+                ? null
+                : combo.SelectedItem.ToString();
+        }
+
+        private void Confirm()
+        {
+            if (string.IsNullOrWhiteSpace(nameBox.Text))
+            {
+                Ui.Info(this, "缺少名稱", "NPC 一定要有名稱，NVDA 才念得出來。");
+                nameBox.Focus();
+                return;
+            }
+
+            string action = SelectedAction();
+            string? chapter = chapterCombo.Enabled ? SelectedValue(chapterCombo) : null;
+            string? questId = questCombo.Enabled && questCombo.SelectedIndex > 0
+                ? questIdsByLabel.TryGetValue(questCombo.SelectedItem?.ToString() ?? "", out string? selectedQuestId)
+                    ? selectedQuestId
+                    : null
+                : null;
+            string? dialogueId = dialogueCombo.Enabled && dialogueCombo.SelectedIndex > 0
+                ? dialogueIdsByLabel.TryGetValue(dialogueCombo.SelectedItem?.ToString() ?? "", out string? id)
+                    ? id
+                    : null
+                : null;
+            string? missingItemDialogueId = missingItemDialogueCombo.Enabled && missingItemDialogueCombo.SelectedIndex > 0
+                ? missingItemDialogueIdsByLabel.TryGetValue(missingItemDialogueCombo.SelectedItem?.ToString() ?? "", out string? fallbackId)
+                    ? fallbackId
+                    : null
+                : null;
+            string? enemyId = enemyCombo.Enabled && enemyCombo.SelectedIndex > 0
+                ? enemyIdsByLabel.TryGetValue(enemyCombo.SelectedItem?.ToString() ?? "", out string? enemyKey)
+                    ? enemyKey
+                    : null
+                : null;
+
+            if (action == "chapter" && string.IsNullOrWhiteSpace(chapter))
+            {
+                Ui.Info(this, "缺少劇情章節", "互動類型是「觸發劇情章節」時，請從下拉選一個章節。");
+                chapterCombo.Focus();
+                return;
+            }
+
+            if (action == "dialogue" && string.IsNullOrWhiteSpace(dialogueId))
+            {
+                Ui.Info(this, "缺少對話", "互動類型是「一般對話」時，請先在工作坊建立對話並從下拉選擇。");
+                dialogueCombo.Focus();
+                return;
+            }
+
+            if (action == "side_quest" && string.IsNullOrWhiteSpace(questId))
+            {
+                Ui.Info(this, "缺少支線任務", "請先在任務編輯模組建立支線任務，再從下拉選擇。");
+                questCombo.Focus();
+                return;
+            }
+
+            if (action == "side_quest" && SelectedQuestType() == "item_return"
+                && string.IsNullOrWhiteSpace(missingItemDialogueId))
+            {
+                Ui.Info(this, "缺少物品不足回應", "物品交付型支線需要設定物品不足時的 NPC 對話；請先在 dialogues.json 建立回應。");
+                missingItemDialogueCombo.Focus();
+                return;
+            }
+
+            if ((action == "challenge_unlimited" || action == "challenge_once")
+                && string.IsNullOrWhiteSpace(enemyId))
+            {
+                Ui.Info(this, "缺少挑戰敵人", "互動類型是挑戰時，請從下拉選一個敵人。");
+                enemyCombo.Focus();
+                return;
+            }
+
+            Result = new NpcDef
+            {
+                X = working.X,
+                Y = working.Y,
+                Name = nameBox.Text.Trim(),
+                Description = string.IsNullOrWhiteSpace(descriptionBox.Text) ? null : descriptionBox.Text.Trim(),
+                ActionType = action,
+                Chapter = chapter,
+                DialogueId = dialogueId,
+                QuestId = questId,
+                MissingItemDialogueId = missingItemDialogueId,
+                EnemyId = enemyId,
+                Intro = string.IsNullOrWhiteSpace(introBox.Text) ? null : introBox.Text.Trim(),
+                WinMessage = string.IsNullOrWhiteSpace(winBox.Text) ? null : winBox.Text.Trim()
+            };
+            DialogResult = DialogResult.OK;
+        }
+    }
+
     /// <summary>地圖事件編輯：章節、提示、觸發方式（踩到自動／按 Enter）、訊息、獎勵、傳送。</summary>
     internal sealed class EventEditDialog : Form
     {
@@ -208,6 +605,8 @@ namespace DevForge
         private readonly TextBox sfxBox;
         private readonly NumericUpDown sfxVolumeBox;
         private readonly ComboBox triggerModeCombo;
+        private readonly ComboBox objectiveQuestCombo;
+        private readonly Dictionary<string, string> objectiveQuestIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly TextBox messageBox;
         private readonly TextBox playedMessageBox;
         private readonly TextBox itemBox;
@@ -291,6 +690,33 @@ namespace DevForge
             hintBox = Fields.Input("提示文字", 240, 46, 260);
             hintBox.Text = working.Hint ?? "";
             basic.Controls.Add(hintBox);
+
+            basic.Controls.Add(Fields.Text("支線任務事件目標（觸發後推進）", 530, 22, 174));
+            objectiveQuestCombo = Fields.Combo("支線任務事件目標", 530, 46, 174);
+            objectiveQuestCombo.Items.Add("(不使用)");
+            QuestCatalogFile? sideQuests = project.LoadQuests(out _);
+            if (sideQuests != null)
+            {
+                foreach (QuestDef quest in sideQuests.Side)
+                {
+                    string label = $"{quest.Title}（{quest.Id}）";
+                    objectiveQuestIdsByLabel[label] = quest.Id;
+                    objectiveQuestCombo.Items.Add(label);
+                }
+            }
+            string? objectiveLabel = objectiveQuestIdsByLabel.FirstOrDefault(pair =>
+                string.Equals(pair.Value, working.QuestObjectiveQuestId, StringComparison.OrdinalIgnoreCase)).Key;
+            if (!string.IsNullOrWhiteSpace(working.QuestObjectiveQuestId) && objectiveLabel == null)
+            {
+                objectiveLabel = $"未知任務（{working.QuestObjectiveQuestId}）";
+                objectiveQuestIdsByLabel[objectiveLabel] = working.QuestObjectiveQuestId;
+                objectiveQuestCombo.Items.Add(objectiveLabel);
+            }
+            objectiveQuestCombo.SelectedIndex = string.IsNullOrWhiteSpace(objectiveLabel)
+                ? 0
+                : objectiveQuestCombo.Items.IndexOf(objectiveLabel);
+            objectiveQuestCombo.AccessibleDescription = "選擇支線任務；玩家觸發此事件後，會記錄該任務的事件目標完成";
+            basic.Controls.Add(objectiveQuestCombo);
 
             basic.Controls.Add(Fields.Text("觸發方式（下拉選，兩選一）", 16, 76, 480));
             triggerModeCombo = Fields.Combo("觸發方式", 16, 76, 484);
@@ -818,6 +1244,11 @@ namespace DevForge
             working.Chapter = chapterCombo.SelectedIndex <= 0 ? null : chapterCombo.SelectedItem?.ToString();
             working.Hint = EmptyToNull(hintBox.Text);
             working.AutoTrigger = triggerModeCombo.SelectedIndex == 0;
+            string? objectiveLabel = objectiveQuestCombo.SelectedItem?.ToString();
+            working.QuestObjectiveQuestId = objectiveLabel != null
+                && objectiveQuestIdsByLabel.TryGetValue(objectiveLabel, out string? objectiveQuestId)
+                    ? objectiveQuestId
+                    : null;
             working.Message = EmptyToNull(messageBox.Text);
             working.PlayedMessage = EmptyToNull(playedMessageBox.Text);
             working.GiveItem = EmptyToNull(itemBox.Text);
@@ -963,6 +1394,7 @@ namespace DevForge
         public bool TrimOutOfBounds { get; set; }
         public int TrimmedWalls { get; set; }
         public int TrimmedLocations { get; set; }
+        public int TrimmedNpcs { get; set; }
         public int TrimmedEvents { get; set; }
         public bool StartAdjusted { get; set; }
         public int RandomEncounterRate { get; set; }
@@ -1149,11 +1581,12 @@ namespace DevForge
 
             var ok = new Button
             {
-                Text = "??(&O)",
+                Text = "確定(&O)",
                 Location = new Point(368, 668),
                 Size = new Size(96, 34),
                 Font = Ui.BaseFont,
-                AccessibleName = "??"
+                AccessibleName = "確定",
+                AccessibleDescription = "套用地圖屬性設定"
             };
             ok.Click += (_, _) => Confirm();
 
@@ -1161,10 +1594,11 @@ namespace DevForge
             {
                 Text = "取消(&C)",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(474, 492),
+                Location = new Point(474, 668),
                 Size = new Size(96, 34),
                 Font = Ui.BaseFont,
-                AccessibleName = "取消"
+                AccessibleName = "取消",
+                AccessibleDescription = "放棄變更並關閉對話框"
             };
 
             Controls.Add(ok);
@@ -1246,13 +1680,14 @@ namespace DevForge
 
             int wallsOut = source.Walls.Count(w => w.X >= width || w.Y >= height || w.X < 0 || w.Y < 0);
             int locationsOut = source.Locations.Count(l => l.X >= width || l.Y >= height || l.X < 0 || l.Y < 0);
+            int npcsOut = source.Npcs?.Count(n => n.X >= width || n.Y >= height || n.X < 0 || n.Y < 0) ?? 0;
             int eventsOut = source.Events.Count(e => e.X >= width || e.Y >= height || e.X < 0 || e.Y < 0);
 
             bool trim = false;
-            if (wallsOut + locationsOut + eventsOut > 0)
+            if (wallsOut + locationsOut + npcsOut + eventsOut > 0)
             {
                 string message = $"新尺寸 {width} × {height} 會讓以下資料超出範圍：\n"
-                                 + $"牆壁 {wallsOut} 格、地點 {locationsOut} 個、事件 {eventsOut} 個。\n\n"
+                                 + $"牆壁 {wallsOut} 格、地點 {locationsOut} 個、NPC {npcsOut} 個、事件 {eventsOut} 個。\n\n"
                                  + "按「是」自動移除它們，按「否」回到對話框再改。";
 
                 if (!Ui.Confirm(this, "超出範圍的資料", message))
@@ -1327,6 +1762,7 @@ namespace DevForge
                 TrimOutOfBounds = trim,
                 TrimmedWalls = trim ? wallsOut : 0,
                 TrimmedLocations = trim ? locationsOut : 0,
+                TrimmedNpcs = trim ? npcsOut : 0,
                 TrimmedEvents = trim ? eventsOut : 0,
                 StartAdjusted = adjusted,
                 RandomEncounterRate = randomRate,

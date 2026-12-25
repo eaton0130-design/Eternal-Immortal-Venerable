@@ -22,7 +22,16 @@ namespace DevForge
         private readonly TextBox hintBox;
         private readonly ComboBox startCombo;
         private readonly ComboBox completeCombo;
+        private readonly NumericUpDown expBox;
+        private readonly ComboBox sideQuestTypeCombo;
+        private readonly ComboBox startSideStoryCombo;
+        private readonly ComboBox turnInSideStoryCombo;
+        private readonly ComboBox challengeEnemyCombo;
+        private readonly ComboBox requiredItemCombo;
         private readonly List<string> chapterNames = new List<string>();
+        private readonly List<string> sideStoryChapterNames = new List<string>();
+        private readonly Dictionary<string, string> enemyIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> itemIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
 
         private QuestCatalogFile? catalog;
         private QuestDef? current;
@@ -133,11 +142,50 @@ namespace DevForge
             completeCombo.SelectedIndexChanged += (_, _) => ChangeChapter(completeCombo, false);
             editor.Controls.Add(completeCombo);
 
+            editor.Controls.Add(Fields.Text("完成經驗值（劇情播完發放，每張任務只領一次）", 18, 584, 400));
+            expBox = Fields.Number("任務完成經驗值", 18, 608, 0, 999999, 0);
+            expBox.Width = 180;
+            editor.Controls.Add(expBox);
+
+            editor.Controls.Add(Fields.Text("支線流程類型", 18, 650, 230));
+            sideQuestTypeCombo = Fields.Combo("支線流程類型", 18, 674, 230);
+            sideQuestTypeCombo.Items.AddRange(new[]
+            {
+                "單純聊天完成",
+                "觸發地點事件後回來交付",
+                "一次性對戰後回來交付",
+                "觸發事件取得指定物品後回來交付"
+            });
+            sideQuestTypeCombo.SelectedIndex = 0;
+            sideQuestTypeCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(sideQuestTypeCombo);
+
+            editor.Controls.Add(Fields.Text("接任務支線劇情（side_story.json）", 270, 650, 340));
+            startSideStoryCombo = Fields.Combo("接任務支線劇情", 270, 674, 340);
+            startSideStoryCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(startSideStoryCombo);
+
+            editor.Controls.Add(Fields.Text("回來交付劇情（event／battle／item 類型必填）", 18, 710, 280));
+            turnInSideStoryCombo = Fields.Combo("支線任務交付劇情", 18, 734, 280);
+            turnInSideStoryCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(turnInSideStoryCombo);
+
+            editor.Controls.Add(Fields.Text("對戰敵人（僅一次性對戰類型）", 320, 710, 290));
+            challengeEnemyCombo = Fields.Combo("支線任務對戰敵人", 320, 734, 290);
+            challengeEnemyCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(challengeEnemyCombo);
+
+            editor.Controls.Add(Fields.Text("必須帶回的物品（僅物品交付類型；事件觸發時要給予此物品）", 18, 770, 590));
+            requiredItemCombo = Fields.Combo("必須帶回的物品", 18, 794, 590);
+            requiredItemCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(requiredItemCombo);
+
             WireText(idBox);
             WireText(titleBox);
             WireText(descriptionBox);
             WireText(stepsBox);
             WireText(hintBox);
+            WireNumber(expBox);
 
             body.Controls.Add(editor);
             body.Controls.Add(questList);
@@ -208,9 +256,47 @@ namespace DevForge
                 {
                     if (!string.IsNullOrWhiteSpace(chapter) && !chapterNames.Contains(chapter))
                     {
-                        Host.Announce($"任務「{quest.Title}」引用了不存在的章節「{chapter}」，無法儲存。");
+                        Host.Announce($"任務「{quest.Title}」引用了不存在的主線章節「{chapter}」，無法儲存。");
                         return;
                     }
+                }
+
+                if (!string.Equals(quest.Type, "side", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(quest.StartSideStory)
+                    || !sideStoryChapterNames.Contains(quest.StartSideStory))
+                {
+                    Host.Announce($"支線任務「{quest.Title}」的接任務章節不存在於 side_story.json，無法儲存。");
+                    return;
+                }
+
+                if (quest.SideQuestType == "event_return"
+                    || quest.SideQuestType == "battle_return"
+                    || quest.SideQuestType == "item_return")
+                {
+                    if (string.IsNullOrWhiteSpace(quest.TurnInSideStory)
+                        || !sideStoryChapterNames.Contains(quest.TurnInSideStory))
+                    {
+                        Host.Announce($"支線任務「{quest.Title}」的交付章節不存在於 side_story.json，無法儲存。");
+                        return;
+                    }
+                }
+
+                if (quest.SideQuestType == "battle_return"
+                    && !enemyIdsByLabel.Values.Contains(quest.ChallengeEnemyId, StringComparer.OrdinalIgnoreCase))
+                {
+                    Host.Announce($"支線任務「{quest.Title}」的對戰敵人不存在於 enemies.json，無法儲存。");
+                    return;
+                }
+
+                if (quest.SideQuestType == "item_return"
+                    && !itemIdsByLabel.Values.Contains(quest.RequiredItemId, StringComparer.OrdinalIgnoreCase))
+                {
+                    Host.Announce($"支線任務「{quest.Title}」的必需物品不存在於 items.json，無法儲存。");
+                    return;
                 }
             }
 
@@ -229,10 +315,31 @@ namespace DevForge
         {
             loading = true;
             chapterNames.Clear();
+            sideStoryChapterNames.Clear();
+            enemyIdsByLabel.Clear();
+            itemIdsByLabel.Clear();
             var story = Host.Project.LoadStory(out _);
             if (story != null)
             {
                 chapterNames.AddRange(story.Select(pair => pair.Key));
+            }
+            var sideStory = Host.Project.LoadSideStory(out _);
+            if (sideStory != null)
+            {
+                sideStoryChapterNames.AddRange(sideStory.Select(pair => pair.Key));
+            }
+            EnemyCatalogFile? enemyCatalog = Host.Project.LoadEnemies(out _);
+            if (enemyCatalog != null)
+            {
+                foreach (EnemyDef enemy in enemyCatalog.Enemies)
+                {
+                    enemyIdsByLabel[enemy.ToString()] = enemy.Id;
+                }
+            }
+            Dictionary<string, string> itemOptions = Host.Project.LoadItemOptions(out _);
+            foreach (KeyValuePair<string, string> item in itemOptions)
+            {
+                itemIdsByLabel[item.Key] = item.Value;
             }
 
             QuestCatalogFile? loaded = Host.Project.LoadQuests(out string? error);
@@ -316,8 +423,21 @@ namespace DevForge
             descriptionBox.Text = quest.Description;
             stepsBox.Text = string.Join("\n", quest.Steps ?? new List<string>());
             hintBox.Text = quest.Hint;
+            expBox.Value = Math.Clamp(quest.Exp, 0, 999999);
             FillChapterCombo(startCombo, quest.StartAfterChapter);
             FillChapterCombo(completeCombo, quest.CompleteAfterChapter);
+            FillSideStoryCombo(startSideStoryCombo, quest.StartSideStory);
+            FillSideStoryCombo(turnInSideStoryCombo, quest.TurnInSideStory);
+            FillEnemyCombo(quest.ChallengeEnemyId);
+            FillItemCombo(quest.RequiredItemId);
+            sideQuestTypeCombo.SelectedIndex = quest.SideQuestType switch
+            {
+                "event_return" => 1,
+                "battle_return" => 2,
+                "item_return" => 3,
+                _ => 0
+            };
+            SyncSideQuestFields();
 
             loading = false;
             Host.Announce($"選取任務 {quest.Title}。按 Ctrl S 前都還能修改。");
@@ -331,8 +451,15 @@ namespace DevForge
             descriptionBox.Text = "";
             stepsBox.Text = "";
             hintBox.Text = "";
+            expBox.Value = 0;
             FillChapterCombo(startCombo, "");
             FillChapterCombo(completeCombo, "");
+            FillSideStoryCombo(startSideStoryCombo, "");
+            FillSideStoryCombo(turnInSideStoryCombo, "");
+            FillEnemyCombo("");
+            FillItemCombo("");
+            sideQuestTypeCombo.SelectedIndex = 0;
+            SyncSideQuestFields();
         }
 
         private void FillChapterCombo(ComboBox combo, string? selected)
@@ -361,6 +488,109 @@ namespace DevForge
             return combo.SelectedIndex <= 0 || combo.SelectedItem == null
                 ? null
                 : combo.SelectedItem.ToString();
+        }
+
+        private void FillSideStoryCombo(ComboBox combo, string? selected)
+        {
+            combo.Items.Clear();
+            combo.Items.Add("(不使用)");
+            foreach (string chapter in sideStoryChapterNames)
+            {
+                combo.Items.Add(chapter);
+            }
+            if (!string.IsNullOrWhiteSpace(selected) && !sideStoryChapterNames.Contains(selected))
+            {
+                combo.Items.Add(selected);
+            }
+            int index = string.IsNullOrWhiteSpace(selected) ? 0 : combo.Items.IndexOf(selected);
+            combo.SelectedIndex = index < 0 ? 0 : index;
+        }
+
+        private void FillEnemyCombo(string? selectedId)
+        {
+            challengeEnemyCombo.Items.Clear();
+            challengeEnemyCombo.Items.Add("(不使用)");
+            foreach (string enemyLabel in enemyIdsByLabel.Keys.OrderBy(value => value, StringComparer.Ordinal))
+            {
+                challengeEnemyCombo.Items.Add(enemyLabel);
+            }
+            string? selectedLabel = enemyIdsByLabel.FirstOrDefault(pair =>
+                string.Equals(pair.Value, selectedId, StringComparison.OrdinalIgnoreCase)).Key;
+            if (!string.IsNullOrWhiteSpace(selectedId) && selectedLabel == null)
+            {
+                selectedLabel = $"未知敵人（{selectedId}）";
+                challengeEnemyCombo.Items.Add(selectedLabel);
+            }
+            challengeEnemyCombo.SelectedIndex = string.IsNullOrWhiteSpace(selectedLabel)
+                ? 0
+                : challengeEnemyCombo.Items.IndexOf(selectedLabel);
+        }
+
+        private void FillItemCombo(string? selectedId)
+        {
+            requiredItemCombo.Items.Clear();
+            requiredItemCombo.Items.Add("(不使用)");
+            foreach (string itemLabel in itemIdsByLabel.Keys.OrderBy(value => value, StringComparer.Ordinal))
+            {
+                requiredItemCombo.Items.Add(itemLabel);
+            }
+            string? selectedLabel = itemIdsByLabel.FirstOrDefault(pair =>
+                string.Equals(pair.Value, selectedId, StringComparison.OrdinalIgnoreCase)).Key;
+            if (!string.IsNullOrWhiteSpace(selectedId) && selectedLabel == null)
+            {
+                selectedLabel = $"未知物品（{selectedId}）";
+                itemIdsByLabel[selectedLabel] = selectedId;
+                requiredItemCombo.Items.Add(selectedLabel);
+            }
+            requiredItemCombo.SelectedIndex = string.IsNullOrWhiteSpace(selectedLabel)
+                ? 0
+                : requiredItemCombo.Items.IndexOf(selectedLabel);
+        }
+
+        private static string? SelectedComboValue(ComboBox combo)
+        {
+            return combo.SelectedIndex <= 0 || combo.SelectedItem == null
+                ? null
+                : combo.SelectedItem.ToString();
+        }
+
+        private void SyncSideQuestFields()
+        {
+            bool isSide = current != null && string.Equals(current.Type, "side", StringComparison.OrdinalIgnoreCase);
+            sideQuestTypeCombo.Enabled = isSide;
+            startSideStoryCombo.Enabled = isSide;
+            bool needsTurnIn = isSide && sideQuestTypeCombo.SelectedIndex != 0;
+            turnInSideStoryCombo.Enabled = needsTurnIn;
+            challengeEnemyCombo.Enabled = isSide && sideQuestTypeCombo.SelectedIndex == 2;
+            requiredItemCombo.Enabled = isSide && sideQuestTypeCombo.SelectedIndex == 3;
+        }
+
+        private void ChangeSideQuestSettings()
+        {
+            SyncSideQuestFields();
+            if (loading || current == null || !string.Equals(current.Type, "side", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            current.SideQuestType = sideQuestTypeCombo.SelectedIndex switch
+            {
+                1 => "event_return",
+                2 => "battle_return",
+                3 => "item_return",
+                _ => "talk"
+            };
+            current.StartSideStory = SelectedComboValue(startSideStoryCombo) ?? "";
+            current.TurnInSideStory = SelectedComboValue(turnInSideStoryCombo) ?? "";
+            string? enemyLabel = SelectedComboValue(challengeEnemyCombo);
+            current.ChallengeEnemyId = enemyLabel != null && enemyIdsByLabel.TryGetValue(enemyLabel, out string? enemyId)
+                ? enemyId
+                : "";
+            string? itemLabel = SelectedComboValue(requiredItemCombo);
+            current.RequiredItemId = itemLabel != null && itemIdsByLabel.TryGetValue(itemLabel, out string? itemId)
+                ? itemId
+                : "";
+            MarkDirty();
         }
 
         private void ChangeChapter(ComboBox combo, bool isStart)
@@ -403,6 +633,7 @@ namespace DevForge
             to.Add(current);
             current.Type = type;
             RebuildList();
+            SyncSideQuestFields();
             MarkDirty();
             Host.Announce(type == "side" ? "已搬到支線任務。" : "已搬到主線任務。");
         }
@@ -527,6 +758,23 @@ namespace DevForge
                         .Select(step => step.Trim())
                         .Where(step => step.Length > 0)
                         .ToList();
+                }
+                MarkDirty();
+            };
+        }
+
+        private void WireNumber(NumericUpDown box)
+        {
+            box.ValueChanged += (_, _) =>
+            {
+                if (loading || current == null)
+                {
+                    return;
+                }
+
+                if (box == expBox)
+                {
+                    current.Exp = (int)box.Value;
                 }
                 MarkDirty();
             };

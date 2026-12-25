@@ -20,6 +20,11 @@ namespace AccessibleGridGame
 
         public event Action? BackRequested;
 
+        /// <summary>補結算任務經驗後通知主 Form 存檔。</summary>
+        public event Action? ProgressChanged;
+
+        private bool suppressSpeak;
+
         public QuestView()
         {
             this.BackColor = SystemColors.Control;
@@ -72,11 +77,22 @@ namespace AccessibleGridGame
 
         public void Activate()
         {
+            // 舊存檔或跳過結算的任務，在進任務頁時一次補領，靠已領 ID 防重複。
+            string reward = QuestRewards.ClaimCompleted();
+            if (reward.Length > 0)
+            {
+                ProgressChanged?.Invoke();
+            }
+
+            // 先壓住清單自身的焦點／選取播報，再把「任務完成獎勵＋目前選取任務」一次念完。
+            suppressSpeak = true;
             RefreshList();
             if (this.Visible)
             {
                 lstQuests.Focus();
             }
+            suppressSpeak = false;
+            SpeakCurrent(reward);
         }
 
         private void RefreshList()
@@ -125,10 +141,20 @@ namespace AccessibleGridGame
 
         private static string QuestStatus(QuestDef quest, HashSet<string> played)
         {
-            if (!string.IsNullOrWhiteSpace(quest.CompleteAfterChapter)
-                && played.Contains(quest.CompleteAfterChapter))
+            if (QuestProgress.IsCompleted(quest))
             {
                 return "已完成";
+            }
+
+            if (string.Equals(quest.Type, "side", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(quest.StartSideStory))
+            {
+                if (!SideQuestProgress.IsStarted(quest.Id))
+                {
+                    return "未接取";
+                }
+
+                return SideQuestProgress.IsObjectiveComplete(quest.Id) ? "待交付" : "進行中";
             }
 
             if (string.IsNullOrWhiteSpace(quest.StartAfterChapter)
@@ -145,9 +171,9 @@ namespace AccessibleGridGame
             SpeakCurrent();
         }
 
-        private void SpeakCurrent()
+        private void SpeakCurrent(string? prefix = null)
         {
-            if (lstQuests.SelectedIndex < 0 || lstQuests.SelectedIndex >= shownQuests.Count)
+            if (suppressSpeak || lstQuests.SelectedIndex < 0 || lstQuests.SelectedIndex >= shownQuests.Count)
             {
                 return;
             }
@@ -155,7 +181,7 @@ namespace AccessibleGridGame
             QuestDef quest = shownQuests[lstQuests.SelectedIndex];
             string detail = BuildDetail(quest, statusTexts[lstQuests.SelectedIndex]);
             lblDetail.Text = detail;
-            ScreenReader.Speak($"{quest.Title}。{detail}", true);
+            ScreenReader.Speak((prefix ?? "") + $"{quest.Title}。{detail}", true);
         }
 
         private static string BuildDetail(QuestDef quest, string status)
@@ -165,6 +191,18 @@ namespace AccessibleGridGame
             if (!string.IsNullOrWhiteSpace(quest.Description))
             {
                 parts.Add(quest.Description.Trim());
+            }
+
+            if (string.Equals(quest.Type, "side", StringComparison.OrdinalIgnoreCase))
+            {
+                string flow = quest.SideQuestType switch
+                {
+                    "event_return" => "接取任務後，觸發指定地點事件，再回 NPC 交付",
+                    "battle_return" => "接取任務後進行一次性對戰，勝利後回 NPC 交付",
+                    "item_return" => "接取任務後，觸發指定事件取得物品，帶著物品回 NPC 交付",
+                    _ => "與 NPC 聊天即可完成"
+                };
+                parts.Add("支線流程：" + flow + "。" + SideQuestStageHint(quest));
             }
 
             if (quest.Steps != null && quest.Steps.Count > 0)
@@ -195,6 +233,30 @@ namespace AccessibleGridGame
             }
 
             return string.Join("。", parts);
+        }
+
+        private static string SideQuestStageHint(QuestDef quest)
+        {
+            if (SideQuestProgress.IsCompleted(quest.Id))
+            {
+                return "已完成。";
+            }
+            if (!SideQuestProgress.IsStarted(quest.Id))
+            {
+                return "尚未接取，請找任務 NPC 開始。";
+            }
+            if (SideQuestProgress.IsObjectiveComplete(quest.Id))
+            {
+                if (string.Equals(quest.SideQuestType, "item_return", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(quest.RequiredItemId)
+                    && !PlayerInventory.HasItem(quest.RequiredItemId))
+                {
+                    return "目標已達成，但背包中沒有任務需要的物品，回去找 NPC 會被念一頓。";
+                }
+
+                return "目標已達成，請回去找 NPC 交付。";
+            }
+            return "任務進行中，請依步驟完成目標。";
         }
 
         public bool HandleKey(KeyEventArgs e)
