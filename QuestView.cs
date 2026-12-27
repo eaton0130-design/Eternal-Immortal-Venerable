@@ -135,7 +135,10 @@ namespace AccessibleGridGame
                 string status = QuestStatus(quest, played);
                 shownQuests.Add(quest);
                 statusTexts.Add(status);
-                lstQuests.Items.Add($"{typeName}：{quest.Title}（{status}）");
+                string prefix = string.Equals(quest.Type, "side", StringComparison.OrdinalIgnoreCase)
+                    ? $"{typeName}（{QuestCategoryLabel(quest)}）"
+                    : typeName;
+                lstQuests.Items.Add($"{prefix}：{quest.Title}（{status}）");
             }
         }
 
@@ -202,6 +205,14 @@ namespace AccessibleGridGame
                     "item_return" => "接取任務後，觸發指定事件取得物品，帶著物品回 NPC 交付",
                     _ => "與 NPC 聊天即可完成"
                 };
+                parts.Add($"支線類別：{QuestCategoryLabel(quest)}");
+                if (quest.IsRecruitQuest && !string.IsNullOrWhiteSpace(quest.RecruitCompanionId))
+                {
+                    CompanionDef? companion = CompanionCatalog.Find(quest.RecruitCompanionId);
+                    string name = companion == null ? quest.RecruitCompanionId : companion.Name;
+                    parts.Add($"招募對象：{name}");
+                }
+
                 parts.Add("支線流程：" + flow + "。" + SideQuestStageHint(quest));
             }
 
@@ -233,6 +244,11 @@ namespace AccessibleGridGame
             }
 
             return string.Join("。", parts);
+        }
+
+        private static string QuestCategoryLabel(QuestDef quest)
+        {
+            return quest.IsRecruitQuest ? "夥伴招募" : "普通支線";
         }
 
         private static string SideQuestStageHint(QuestDef quest)

@@ -1,0 +1,19 @@
+{
+  "companions": [
+    {
+      "id": "companion_01",
+      "name": "顧長淵",
+      "title": "掌門之子",
+      "description": "初出茅廬的菜鳥，練氣境",
+      "attackName": "普通斬",
+      "maxHp": 110,
+      "attack": 20,
+      "defense": 10,
+      "speed": 4,
+      "range": 1,
+      "attackIntervalMs": 1600,
+      "sfx": "sounds/knife_slice.mp3",
+      "recruitQuestId": ""
+    }
+  ]
+}

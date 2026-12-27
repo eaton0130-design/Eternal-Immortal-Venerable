@@ -21,6 +21,10 @@
   3. item_return：接任務 → 觸發事件取得指定物品 → 帶著物品（要在背包裡）回 NPC 播交付劇情完成
   4. talk：接任務支線劇情播完就完成
 - 支線任務欄位：接任務章節與交付章節均從 side_story.json 下拉選；battle_return 再選 enemies.json 的敵人；item_return 再選 items.json 的「必須帶回的物品」
+- 支線類別（與上面四種流程正交，流程本身不變）：
+  1. 普通支線（sideQuestCategory = normal，預設）：既有支線，結案發經驗
+  2. 夥伴招募（sideQuestCategory = recruit）：另外指定 recruitCompanionId（從 companions.json 下拉選），任務結案時招募該夥伴進隊伍
+- 四種流程（talk／event_return／battle_return／item_return）在普通支線與夥伴招募都可使用；招募任務存檔與 F9 健檢會檢查綁定的夥伴是否存在
 - 事件目標由地圖編輯 E 的「支線任務事件目標」下拉綁定，NPC 由 N 的「支線任務」類型綁定
 - 支線任務階段與經驗領取記在存檔；不會跟 story.json 主線章節順序混用
 

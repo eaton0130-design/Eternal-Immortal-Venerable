@@ -45,6 +45,12 @@ namespace AccessibleGridGame
         public List<string> SideQuestObjectiveIds { get; set; } = new List<string>();
         public List<string> CompletedSideQuestIds { get; set; } = new List<string>();
         public List<string> PlayedSideChapters { get; set; } = new List<string>();
+
+        /// <summary>已招募的夥伴 ID；舊存檔沒有這個欄位時視為空清單。</summary>
+        public List<string> RecruitedCompanionIds { get; set; } = new List<string>();
+
+        /// <summary>目前出戰中的夥伴 ID（可多名）；舊存檔沒有這個欄位時視為空清單。</summary>
+        public List<string> DeployedCompanionIds { get; set; } = new List<string>();
         public Dictionary<string, string> StoryChoices { get; set; } = new Dictionary<string, string>();
         public List<string> StoryFlags { get; set; } = new List<string>();
 
@@ -128,6 +134,8 @@ namespace AccessibleGridGame
                     PlayedSideChapters = playedSideChapters == null
                         ? new List<string>()
                         : new List<string>(playedSideChapters),
+                    RecruitedCompanionIds = CompanionProgress.ExportRecruited(),
+                    DeployedCompanionIds = CompanionProgress.ExportDeployed(),
                     StoryChoices = new Dictionary<string, string>(StoryDecisionState.Choices, StringComparer.OrdinalIgnoreCase),
                     StoryFlags = new List<string>(StoryDecisionState.Flags),
                     SavedAt = DateTime.Now
@@ -193,6 +201,8 @@ namespace AccessibleGridGame
                 loaded.SideQuestObjectiveIds ??= new List<string>();
                 loaded.CompletedSideQuestIds ??= new List<string>();
                 loaded.PlayedSideChapters ??= new List<string>();
+                loaded.RecruitedCompanionIds ??= new List<string>();
+                loaded.DeployedCompanionIds ??= new List<string>();
                 loaded.StoryChoices ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 loaded.StoryFlags ??= new List<string>();
                 data = loaded;

@@ -237,6 +237,7 @@ namespace AccessibleGridGame
         private bool inBattle;
         private MapEvent? activeBattleEvent;
         private readonly List<BattleEnemy> battleEnemies = new List<BattleEnemy>();
+        private readonly List<CompanionBattleUnit> battleCompanions = new List<CompanionBattleUnit>();
         private int battlePlayerMaxHp;
         private int battlePlayerHp;
         private int battlePlayerMaxMana;
@@ -788,7 +789,8 @@ private static bool IsAutoEncounter(MapEvent ev)
             string guard = battleGuardMsRemaining > 0 ? $"護體中 {battleGuardMsRemaining / 1000.0:0.0} 秒。" : "";
             string bind = target.BindMsRemaining > 0 ? $"目標束縛 {target.BindMsRemaining / 1000.0:0.0} 秒。" : "";
             string countInfo = battleEnemies.Count > 1 ? $"敵人剩餘 {battleEnemies.Count} 個。" : "";
-            return $"戰鬥中。{countInfo}目標{target.Def.Name} HP {target.Def.Hp}/{Math.Max(1, target.Def.MaxHp)}，距離 {BattleDistance(target)}，敵人在 {BattleDirection(target)}。你 HP {battlePlayerHp}/{battlePlayerMaxHp}，靈力 {battlePlayerMana}/{battlePlayerMaxMana}，位置 {playerX}，{playerY}。{guard}{bind}WASD移動，Space普攻，J技能，C戰況，Esc嘗試脫離。";
+            string allyInfo = battleCompanions.Count > 0 ? $"出戰夥伴 {battleCompanions.Count} 名。" : "";
+            return $"戰鬥中。{countInfo}{allyInfo}目標{target.Def.Name} HP {target.Def.Hp}/{Math.Max(1, target.Def.MaxHp)}，距離 {BattleDistance(target)}，敵人在 {BattleDirection(target)}。你 HP {battlePlayerHp}/{battlePlayerMaxHp}，靈力 {battlePlayerMana}/{battlePlayerMaxMana}，位置 {playerX}，{playerY}。{guard}{bind}WASD移動，Space普攻，J技能，C戰況，Esc嘗試脫離。";
         }
 
         private string BuildLocationText(bool includeDescription, string warning = "", bool includeArrivalHint = false)
@@ -866,7 +868,32 @@ private static bool IsAutoEncounter(MapEvent ev)
                     return true;
                 }
             }
+            foreach (CompanionBattleUnit companion in battleCompanions)
+            {
+                if (companion.X == x && companion.Y == y)
+                {
+                    return true;
+                }
+            }
             return false;
+        }
+
+        private CompanionBattleContext BuildCompanionBattleContext()
+        {
+            return new CompanionBattleContext
+            {
+                Width = map?.Width ?? 1,
+                Height = map?.Height ?? 1,
+                PlayerX = playerX,
+                PlayerY = playerY,
+                IsWall = (x, y) => wallSet.Contains($"{x},{y}"),
+                IsOccupied = (x, y, ignore) =>
+                    (x == playerX && y == playerY)
+                    || GetEnemyAt(x, y) != null
+                    || battleCompanions.Any(c => !ReferenceEquals(c, ignore) && c.X == x && c.Y == y),
+                PlaySfx = (sfx, volume) => battleSfx.Play(sfx, volume ?? 1f),
+                Announce = message => { if (inBattle) Say(message, true); }
+            };
         }
 
         private void StartMapBattle(MapEvent ev)
@@ -931,6 +958,8 @@ private static bool IsAutoEncounter(MapEvent ev)
             battlePlayerCooldowns.Clear();
             battleLastMoveAt = DateTime.MinValue;
             battleLastStatusSpeakAt = DateTime.Now;
+            battleCompanions.Clear();
+            battleCompanions.AddRange(CompanionBattleAI.SpawnUnits(BuildCompanionBattleContext()));
             inBattle = true;
             battleTimer.Start();
 
@@ -939,6 +968,10 @@ private static bool IsAutoEncounter(MapEvent ev)
                     ? $"遭遇{battleEnemies[0].Def.Name}！戰鬥開始。"
                     : $"遭遇{GetEncounterDisplayName(ev)}，共 {battleEnemies.Count} 名敵人！戰鬥開始。")
                 : ev.EncounterIntro;
+            if (battleCompanions.Count > 0)
+            {
+                intro += " " + string.Join("、", battleCompanions.Select(c => c.Def.Name)) + " 一同出戰。";
+            }
             Say(intro + " " + BuildBattleStatus(), true);
         }
 
@@ -1085,6 +1118,12 @@ private static bool IsAutoEncounter(MapEvent ev)
                 Say($"{blocker.Def.Name}擋住去路。", true);
                 return;
             }
+            CompanionBattleUnit? ally = battleCompanions.Find(c => c.X == nx && c.Y == ny);
+            if (ally != null)
+            {
+                Say($"{ally.Def.Name}擋住去路。", true);
+                return;
+            }
             if (nx == playerX && ny == playerY)
             {
                 Say("已到邊界。", true);
@@ -1134,6 +1173,44 @@ private static bool IsAutoEncounter(MapEvent ev)
             }
 
             TickBattleEnemyAI();
+            TickCompanionBattleAI();
+        }
+
+        /// <summary>所有出戰夥伴各自靠近敵人、各自冷卻出擊；擊敗敵人走原本結算流程。</summary>
+        private void TickCompanionBattleAI()
+        {
+            if (!inBattle || map == null || battleEnemies.Count == 0 || battleCompanions.Count == 0)
+            {
+                return;
+            }
+
+            var pairs = new List<(BattleEnemy Enemy, CompanionEnemyView View)>();
+            foreach (BattleEnemy enemy in battleEnemies)
+            {
+                BattleEnemy captured = enemy;
+                pairs.Add((captured, new CompanionEnemyView(
+                    captured.Def.Name,
+                    captured.X,
+                    captured.Y,
+                    captured.Def.Defense,
+                    captured.Def.Hp,
+                    damage =>
+                    {
+                        if (!inBattle || !battleEnemies.Contains(captured)) return;
+                        captured.Def.Hp = Math.Max(0, captured.Def.Hp - damage);
+                        CheckBattleEnemyDefeat(captured);
+                    })));
+            }
+
+            CompanionBattleAI.Tick(battleCompanions, pairs.Select(p => p.View).ToList(), BuildCompanionBattleContext());
+
+            // 敵人位置由投影同步回真實物件，讓玩家 C 鍵戰況與技能距離保持一致。
+            foreach ((BattleEnemy enemy, CompanionEnemyView view) in pairs)
+            {
+                if (!inBattle || !battleEnemies.Contains(enemy)) continue;
+                enemy.X = view.X;
+                enemy.Y = view.Y;
+            }
         }
 
         private void TickBattleEnemyAI()
@@ -1303,6 +1380,7 @@ private static bool IsAutoEncounter(MapEvent ev)
                 if (nx < 0 || nx >= map.Width || ny < 0 || ny >= map.Height) break;
                 if (wallSet.Contains($"{nx},{ny}")) break;
                 if (GetEnemyAt(nx, ny) != null) break;
+                if (battleCompanions.Any(c => c.X == nx && c.Y == ny)) break;
                 playerX = nx;
                 playerY = ny;
                 moved++;
@@ -1496,6 +1574,7 @@ private static bool IsAutoEncounter(MapEvent ev)
             inBattle = false;
             activeBattleEvent = null;
             battleEnemies.Clear();
+            battleCompanions.Clear();
             pendingBattleExp = 0;
             battleGuardMsRemaining = 0;
             battlePlayerCooldowns.Clear();
@@ -1548,6 +1627,7 @@ private static bool IsAutoEncounter(MapEvent ev)
             inBattle = false;
             activeBattleEvent = null;
             battleEnemies.Clear();
+            battleCompanions.Clear();
             battleGuardMsRemaining = 0;
             battlePlayerCooldowns.Clear();
 
@@ -2462,14 +2542,15 @@ private static bool IsAutoEncounter(MapEvent ev)
             string type = string.IsNullOrWhiteSpace(quest.SideQuestType) ? "talk" : quest.SideQuestType;
             if (type == "talk")
             {
-                SideQuestProgress.Complete(quest.Id);
+                string recruit = CompleteSideQuest(quest);
                 ProgressChanged?.Invoke();
                 string reward = QuestRewards.ClaimCompleted();
                 if (reward.Length > 0)
                 {
                     ProgressChanged?.Invoke();
                 }
-                Say(reward.Length > 0 ? reward : $"支線任務「{quest.Title}」已完成。");
+                string message = reward.Length > 0 ? reward : $"支線任務「{quest.Title}」已完成。";
+                Say(recruit.Length > 0 ? message + " " + recruit : message);
                 return;
             }
 
@@ -2528,14 +2609,15 @@ private static bool IsAutoEncounter(MapEvent ev)
 
             if (StoryView.HasPlayedSideChapter(quest.TurnInSideStory))
             {
-                SideQuestProgress.Complete(quest.Id);
+                string recruit = CompleteSideQuest(quest);
                 ProgressChanged?.Invoke();
                 string reward = QuestRewards.ClaimCompleted();
                 if (reward.Length > 0)
                 {
                     ProgressChanged?.Invoke();
                 }
-                Say(reward.Length > 0 ? reward : $"支線任務「{quest.Title}」已完成。");
+                string message = reward.Length > 0 ? reward : $"支線任務「{quest.Title}」已完成。";
+                Say(recruit.Length > 0 ? message + " " + recruit : message);
                 return;
             }
 
@@ -2582,18 +2664,31 @@ private static bool IsAutoEncounter(MapEvent ev)
 
             if (isTurnIn)
             {
-                SideQuestProgress.Complete(quest.Id);
+                QueueRewardMessage(CompleteSideQuest(quest));
             }
             else
             {
                 SideQuestProgress.Start(quest.Id);
                 if (string.Equals(quest.SideQuestType, "talk", StringComparison.OrdinalIgnoreCase))
                 {
-                    SideQuestProgress.Complete(quest.Id);
+                    QueueRewardMessage(CompleteSideQuest(quest));
                 }
             }
 
             ProgressChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// 統一支線結案入口：標記完成，並在任務綁定招募對象時招募夥伴（已招募過就不重複）。
+        /// 回傳要附加在結案播報後的招募訊息。
+        /// </summary>
+        private static string CompleteSideQuest(QuestDef quest)
+        {
+            SideQuestProgress.Complete(quest.Id);
+            CompanionDef? companion = CompanionProgress.Recruit(quest.RecruitCompanionId);
+            return companion == null
+                ? ""
+                : $"{companion.Name}加入隊伍！按 F1 選「夥伴」可切換出戰或休息，可多名同時出戰。";
         }
 
         private void StartNpcChallenge(MapNpc npc)

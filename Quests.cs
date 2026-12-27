@@ -23,6 +23,18 @@ namespace AccessibleGridGame
         /// <summary>支線流程類型：event_return、battle_return、item_return 或 talk。</summary>
         public string SideQuestType { get; set; } = "talk";
 
+        /// <summary>
+        /// 支線類別：normal（普通支線）或 recruit（夥伴招募）。
+        /// 與 SideQuestType 正交：招募任務照樣能套用原本四種流程，不必改流程引擎。
+        /// </summary>
+        public string SideQuestCategory { get; set; } = "normal";
+
+        /// <summary>夥伴招募任務結案時要招募的夥伴 ID（對應 companions.json）。</summary>
+        public string RecruitCompanionId { get; set; } = "";
+
+        [JsonIgnore]
+        public bool IsRecruitQuest => string.Equals(SideQuestCategory, "recruit", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>接任務時播放 side_story.json 的章節。</summary>
         public string StartSideStory { get; set; } = "";
 

@@ -16,6 +16,7 @@ Alt+Shift+2  技能編輯（第十二個模組）
 Alt+Shift+3  任務編輯（第十三個模組）
 Alt+Shift+4  對話編輯（第十四個模組）
 Alt+Shift+5  支線劇情編輯（第十五個模組，side_story.json）
+Alt+Shift+6  夥伴編輯（第十六個模組，companions.json）
 F1           聽操作說明（NVDA 會念一整段，別怕）
 F2           重新整理目前模組（會問要不要放棄未存變更）
 F5           建置並啟動遊戲
@@ -31,7 +32,7 @@ Enter        執行／確認
 Esc          取消／返回
 
 
-■ 十五個模組（Alt + 數字直達）
+■ 十六個模組（Alt + 數字直達）
 ----------------------------------------
 Alt+1  首頁健檢        看錯誤、警告、資訊；F9 可隨時重跑
 Alt+2  劇情編輯        改 story.json 的句子、傳送、配樂
@@ -48,6 +49,13 @@ Alt+Shift+2  技能編輯  改 skills.json 的技能與快捷欄，可新增技�
 Alt+Shift+3  任務編輯  改 quests.json 的任務、完成章節、完成經驗
 Alt+Shift+4  對話編輯  改 dialogues.json 的一般閒聊
 Alt+Shift+5  支線劇情編輯  改 side_story.json 的 NPC 任務劇情
+Alt+Shift+6  夥伴編輯      改 companions.json 的名稱、數值與招募提示
+
+  【支線類別】選任務編輯（Alt+Shift+3）時，每張支線可選「普通支線」或「夥伴招募」。
+  四種流程（talk／event_return／battle_return／item_return）兩種类别都能用，流程不改。
+  選「夥伴招募」再指定招募夥伴，任務結案時便把該夥伴收進隊伍；
+  之後在遊戲 F1 選單最後一項「夥伴」按上下鍵／Enter 切換出戰休息，可多名同時出戰。
+  詳細說明見 devforge help\13-任務編輯.txt 與 16-夥伴編輯.txt。
 
 
 ■ 敵人編輯專用（Alt+Shift+1）
@@ -168,6 +176,21 @@ F2          放棄未存變更，重讀 dialogues.json
   一般閒聊只播放 dialogues.json 的文字，不會完成支線任務。
   支線任務請用 Alt+Shift+5 編 side_story.json，再到 Alt+Shift+3 設定任務型態、接取／交付劇情；
   詳細流程見 devforge help\14-NPC與對話.txt。
+
+
+■ 夥伴編輯專用（Alt+Shift+6）
+----------------------------------------
+上下鍵      選夥伴；按 Enter 跳到 ID 欄
+新增夥伴    輸入 ID（英文底線）即可，其餘數值有預設，改完再存
+複製夥伴    以目前夥伴當模板複製（ID 自動加 _copy）
+刪除夥伴    先問再刪；按 Ctrl+S 前都還能 F2 重新載入復原
+Ctrl+S      寫回 companions.json，舊檔自動備份
+F2          放棄未存變更，重讀 companions.json
+
+  欄位包含名稱、稱號、描述、招式名稱、音效與音量、最大 HP／攻擊／防禦／
+  速度／出手距離／出手間隔，以及「招募提示任務 ID」。
+  出戰時每名夥伴各自移動、各自冷卻自動出擊，語音只播關鍵事件。
+  詳細說明見 devforge help\16-夥伴編輯.txt。
 
 
 ■ 角色編輯專用（Alt+9）

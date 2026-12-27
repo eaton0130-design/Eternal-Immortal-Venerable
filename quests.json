@@ -11,8 +11,16 @@
       ],
       "startAfterChapter": "第一段",
       "completeAfterChapter": "第二段",
-      "exp": 20,
-      "hint": "神秘空間，牢籠在 (4,2)。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "神秘空間，牢籠在 (4,2)。",
+      "exp": 20
     },
     {
       "id": "q02_cabin",
@@ -25,8 +33,16 @@
       ],
       "startAfterChapter": "第二段",
       "completeAfterChapter": "第三段",
-      "exp": 25,
-      "hint": "常恆劍宗一帶，尋找木屋或凌虛峰方向。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "常恆劍宗一帶，尋找木屋或凌虛峰方向。",
+      "exp": 25
     },
     {
       "id": "q03_sword",
@@ -39,8 +55,16 @@
       ],
       "startAfterChapter": "第三段",
       "completeAfterChapter": "第四段",
-      "exp": 30,
-      "hint": "葉凌天的木屋，桌子在 (1,1)。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "葉凌天的木屋，桌子在 (1,1)。",
+      "exp": 30
     },
     {
       "id": "q04_hall",
@@ -53,8 +77,16 @@
       ],
       "startAfterChapter": "第四段",
       "completeAfterChapter": "第五段",
-      "exp": 35,
-      "hint": "常恆劍宗，任務大殿入口在 (10,10) 附近。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "常恆劍宗，任務大殿入口在 (10,10) 附近。",
+      "exp": 35
     },
     {
       "id": "q05_counter",
@@ -67,8 +99,16 @@
       ],
       "startAfterChapter": "第五段",
       "completeAfterChapter": "第六段",
-      "exp": 40,
-      "hint": "任務大殿內部，跟著提示走到櫃檯。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "任務大殿內部，跟著提示走到櫃檯。",
+      "exp": 40
     },
     {
       "id": "q06_leave_hall",
@@ -81,8 +121,16 @@
       ],
       "startAfterChapter": "第六段",
       "completeAfterChapter": "第七段",
-      "exp": 45,
-      "hint": "任務大殿出口在 (1,1) 附近。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "任務大殿出口在 (1,1) 附近。",
+      "exp": 45
     },
     {
       "id": "q07_sleep",
@@ -95,8 +143,16 @@
       ],
       "startAfterChapter": "第七段",
       "completeAfterChapter": "第八段",
-      "exp": 50,
-      "hint": "葉凌天的木屋，床在 (1,2)。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "葉凌天的木屋，床在 (1,2)。",
+      "exp": 50
     },
     {
       "id": "q08_out_cabin",
@@ -109,8 +165,16 @@
       ],
       "startAfterChapter": "第八段",
       "completeAfterChapter": "第九段",
-      "exp": 55,
-      "hint": "葉凌天的木屋，門口在 (2,2) 附近。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "葉凌天的木屋，門口在 (2,2) 附近。",
+      "exp": 55
     },
     {
       "id": "q09_gate",
@@ -123,8 +187,16 @@
       ],
       "startAfterChapter": "第九段",
       "completeAfterChapter": "第十段",
-      "exp": 60,
-      "hint": "劇情觸發地點在 (10,11) 附近。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "劇情觸發地點在 (10,11) 附近。",
+      "exp": 60
     },
     {
       "id": "q10_spar",
@@ -136,8 +208,16 @@
       ],
       "startAfterChapter": "第十段",
       "completeAfterChapter": "第十一段",
-      "exp": 70,
-      "hint": "常恆劍宗，切磋事件的敵人是顧長淵（陪練）。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "常恆劍宗，切磋事件的敵人是顧長淵（陪練）。",
+      "exp": 70
     },
     {
       "id": "q11_northeast",
@@ -150,8 +230,16 @@
       ],
       "startAfterChapter": "第十一段",
       "completeAfterChapter": "第十二段",
-      "exp": 80,
-      "hint": "常恆劍宗出口在 (10,0)。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "常恆劍宗出口在 (10,0)。",
+      "exp": 80
     },
     {
       "id": "q12_ice_garden",
@@ -164,9 +252,58 @@
       ],
       "startAfterChapter": "第十二段",
       "completeAfterChapter": "第十三段",
-      "exp": 90,
-      "hint": "山間小路出口在 (1,0)。"
+      "sideQuestType": "talk",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "山間小路出口在 (1,0)。",
+      "exp": 90
     }
   ],
-  "side": []
+  "side": [
+    {
+      "id": "niq01_battle",
+      "title": "無聊的師兄",
+      "description": "跟無聊的師兄打一場",
+      "steps": [
+        "只要跟無聊的師兄打一場就好"
+      ],
+      "startAfterChapter": "",
+      "completeAfterChapter": "",
+      "sideQuestType": "battle_return",
+      "sideQuestCategory": "normal",
+      "recruitCompanionId": "",
+      "startSideStory": "無聊的師兄",
+      "turnInSideStory": "打完之後轟出門",
+      "challengeEnemyId": "side_story_enemey_1",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "跟無聊的師兄打一場",
+      "exp": 30
+    },
+    {
+      "id": "companion_q01",
+      "title": "招募夥伴顧長淵",
+      "description": "在出發之前，不妨先招募個夥伴再出發吧，以後戰鬥的時候還能輕鬆一點",
+      "steps": [
+        "步驟就不說明了啊，大家自己探索。"
+      ],
+      "startAfterChapter": "",
+      "completeAfterChapter": "",
+      "sideQuestType": "talk",
+      "sideQuestCategory": "recruit",
+      "recruitCompanionId": "companion_01",
+      "startSideStory": "招募顧長淵",
+      "turnInSideStory": "",
+      "challengeEnemyId": "",
+      "requiredItemId": "",
+      "completeAfterDialogue": "",
+      "hint": "顧長淵在山門附近",
+      "exp": 10
+    }
+  ]
 }

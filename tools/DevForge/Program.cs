@@ -69,6 +69,7 @@ namespace DevForge
         private readonly QuestEditorView questView;
         private readonly DialogueEditorView dialogueView;
         private readonly StoryEditorView sideStoryView;
+        private readonly CompanionEditorView companionView;
 
         private ForgeView? currentView;
         private Process? gameProcess;
@@ -91,8 +92,8 @@ namespace DevForge
                 Dock = DockStyle.Fill,
                 Font = Ui.BaseFont,
                 IntegralHeight = false,
-                AccessibleName = "模組清單，共 15 項，上下鍵選擇，Enter 開啟",
-                AccessibleDescription = "Alt 加 1 到 9 或 Alt 加 0 跳到前十項；Alt Shift 加 1 到 5 直達敵人、技能、任務、對話與支線劇情編輯"
+                AccessibleName = "模組清單，共 16 項，上下鍵選擇，Enter 開啟",
+                AccessibleDescription = "Alt 加 1 到 9 或 Alt 加 0 跳到前十項；Alt Shift 加 1 到 6 直達敵人、技能、任務、對話、支線劇情與夥伴編輯"
             };
 
             hostPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6) };
@@ -124,6 +125,7 @@ namespace DevForge
             questView = new QuestEditorView(this);
             dialogueView = new DialogueEditorView(this);
             sideStoryView = new StoryEditorView(this, true);
+            companionView = new CompanionEditorView(this);
 
             views.Add(homeView);
             views.Add(storyView);
@@ -140,6 +142,7 @@ namespace DevForge
             views.Add(questView);
             views.Add(dialogueView);
             views.Add(sideStoryView);
+            views.Add(companionView);
 
             string[] moduleNames =
             {
@@ -157,7 +160,8 @@ namespace DevForge
                 "技能編輯",
                 "任務編輯",
                 "對話編輯",
-                "支線劇情編輯"
+                "支線劇情編輯",
+                "夥伴編輯"
             };
 
             for (int i = 0; i < moduleNames.Length; i++)
@@ -195,7 +199,7 @@ namespace DevForge
             };
             leftPanel.Controls.Add(moduleList);
             leftPanel.Controls.Add(leftButtons);
-            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～9、Alt+0、Alt+Shift+1～5）", 32, true));
+            leftPanel.Controls.Add(Ui.Label("模組（Alt+1～9、Alt+0、Alt+Shift+1～6）", 32, true));
 
             foreach (ForgeView view in views)
             {
@@ -261,7 +265,7 @@ namespace DevForge
             Keys key = keyData & Keys.KeyCode;
             Keys modifiers = keyData & Keys.Modifiers;
 
-            // 新模組用 Alt+Shift+1～5 直達；一定要放在 Alt+數字之前攔截，
+            // 新模組用 Alt+Shift+1～6 直達；一定要放在 Alt+數字之前攔截，
             // 否則 Alt+Shift+1 會被下面的 Alt+1 吃掉，跑回首頁。
             if ((modifiers & Keys.Alt) != 0 && (modifiers & Keys.Shift) != 0)
             {
@@ -288,6 +292,11 @@ namespace DevForge
                 if (key == Keys.D5 || key == Keys.NumPad5)
                 {
                     ActivateModule(14);
+                    return true;
+                }
+                if (key == Keys.D6 || key == Keys.NumPad6)
+                {
+                    ActivateModule(15);
                     return true;
                 }
             }

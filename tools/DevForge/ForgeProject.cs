@@ -49,6 +49,7 @@ namespace DevForge
         public string QuestPath => Path.Combine(RootDirectory, "quests.json");
         public string DialoguePath => Path.Combine(RootDirectory, "dialogues.json");
         public string EnemiesPath => Path.Combine(RootDirectory, "enemies.json");
+        public string CompanionsPath => Path.Combine(RootDirectory, "companions.json");
         public string SkillsPath => Path.Combine(RootDirectory, "skills.json");
         public string ItemsPath => Path.Combine(RootDirectory, "items.json");
         public string GameProjectPath => Path.Combine(RootDirectory, "萬古仙尊.csproj");
@@ -455,6 +456,42 @@ namespace DevForge
         public bool SaveEnemies(EnemyCatalogFile data, out string? error)
         {
             return SaveBattleCatalog(EnemiesPath, data, out error);
+        }
+
+        // ---------- 夥伴 ----------
+
+        /// <summary>讀取 companions.json；檔案不存在不算錯誤，回空表讓編輯器自行建立。</summary>
+        public CompanionCatalogFile LoadCompanions(out string? error)
+        {
+            error = null;
+            var empty = new CompanionCatalogFile();
+            try
+            {
+                if (!File.Exists(CompanionsPath))
+                {
+                    return empty;
+                }
+
+                CompanionCatalogFile? file = JsonSerializer.Deserialize<CompanionCatalogFile>(
+                    File.ReadAllText(CompanionsPath), MapOptions);
+                if (file == null)
+                {
+                    return empty;
+                }
+
+                file.Companions ??= new List<CompanionDef>();
+                return file;
+            }
+            catch (Exception ex)
+            {
+                error = "讀取 companions.json 失敗：" + ex.Message;
+                return empty;
+            }
+        }
+
+        public bool SaveCompanions(CompanionCatalogFile data, out string? error)
+        {
+            return SaveBattleCatalog(CompanionsPath, data, out error);
         }
 
         public SkillCatalogFile? LoadSkills(out string? error)

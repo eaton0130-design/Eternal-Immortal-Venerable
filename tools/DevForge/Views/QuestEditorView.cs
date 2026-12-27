@@ -28,10 +28,13 @@ namespace DevForge
         private readonly ComboBox turnInSideStoryCombo;
         private readonly ComboBox challengeEnemyCombo;
         private readonly ComboBox requiredItemCombo;
+        private readonly ComboBox sideQuestCategoryCombo;
+        private readonly ComboBox recruitCompanionCombo;
         private readonly List<string> chapterNames = new List<string>();
         private readonly List<string> sideStoryChapterNames = new List<string>();
         private readonly Dictionary<string, string> enemyIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
         private readonly Dictionary<string, string> itemIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> companionIdsByLabel = new Dictionary<string, string>(StringComparer.Ordinal);
 
         private QuestCatalogFile? catalog;
         private QuestDef? current;
@@ -180,6 +183,18 @@ namespace DevForge
             requiredItemCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
             editor.Controls.Add(requiredItemCombo);
 
+            editor.Controls.Add(Fields.Text("支線類別（普通支線／夥伴招募；不影響四種流程）", 18, 840, 270));
+            sideQuestCategoryCombo = Fields.Combo("支線類別", 18, 864, 270);
+            sideQuestCategoryCombo.Items.AddRange(new[] { "普通支線", "夥伴招募" });
+            sideQuestCategoryCombo.SelectedIndex = 0;
+            sideQuestCategoryCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(sideQuestCategoryCombo);
+
+            editor.Controls.Add(Fields.Text("招募夥伴（僅夥伴招募類別，來自 companions.json）", 310, 840, 370));
+            recruitCompanionCombo = Fields.Combo("招募夥伴", 310, 864, 370);
+            recruitCompanionCombo.SelectedIndexChanged += (_, _) => ChangeSideQuestSettings();
+            editor.Controls.Add(recruitCompanionCombo);
+
             WireText(idBox);
             WireText(titleBox);
             WireText(descriptionBox);
@@ -298,6 +313,20 @@ namespace DevForge
                     Host.Announce($"支線任務「{quest.Title}」的必需物品不存在於 items.json，無法儲存。");
                     return;
                 }
+
+                if (quest.IsRecruitQuest)
+                {
+                    if (string.IsNullOrWhiteSpace(quest.RecruitCompanionId))
+                    {
+                        Host.Announce($"夥伴招募任務「{quest.Title}」尚未選擇招募夥伴，無法儲存。");
+                        return;
+                    }
+                    if (!companionIdsByLabel.Values.Contains(quest.RecruitCompanionId, StringComparer.OrdinalIgnoreCase))
+                    {
+                        Host.Announce($"夥伴招募任務「{quest.Title}」指向的夥伴「{quest.RecruitCompanionId}」不存在於 companions.json，無法儲存。");
+                        return;
+                    }
+                }
             }
 
             if (!Host.Project.SaveQuests(catalog, out string? error))
@@ -318,6 +347,7 @@ namespace DevForge
             sideStoryChapterNames.Clear();
             enemyIdsByLabel.Clear();
             itemIdsByLabel.Clear();
+            companionIdsByLabel.Clear();
             var story = Host.Project.LoadStory(out _);
             if (story != null)
             {
@@ -340,6 +370,14 @@ namespace DevForge
             foreach (KeyValuePair<string, string> item in itemOptions)
             {
                 itemIdsByLabel[item.Key] = item.Value;
+            }
+            CompanionCatalogFile companions = Host.Project.LoadCompanions(out _);
+            foreach (CompanionDef companion in companions.Companions)
+            {
+                if (!string.IsNullOrWhiteSpace(companion.Id))
+                {
+                    companionIdsByLabel[companion.ToString()] = companion.Id;
+                }
             }
 
             QuestCatalogFile? loaded = Host.Project.LoadQuests(out string? error);
@@ -437,6 +475,8 @@ namespace DevForge
                 "item_return" => 3,
                 _ => 0
             };
+            sideQuestCategoryCombo.SelectedIndex = quest.IsRecruitQuest ? 1 : 0;
+            FillRecruitCompanionCombo(quest.RecruitCompanionId);
             SyncSideQuestFields();
 
             loading = false;
@@ -459,6 +499,8 @@ namespace DevForge
             FillEnemyCombo("");
             FillItemCombo("");
             sideQuestTypeCombo.SelectedIndex = 0;
+            sideQuestCategoryCombo.SelectedIndex = 0;
+            FillRecruitCompanionCombo("");
             SyncSideQuestFields();
         }
 
@@ -547,6 +589,26 @@ namespace DevForge
                 : requiredItemCombo.Items.IndexOf(selectedLabel);
         }
 
+        private void FillRecruitCompanionCombo(string? selectedId)
+        {
+            recruitCompanionCombo.Items.Clear();
+            recruitCompanionCombo.Items.Add("(不招募)");
+            foreach (string label in companionIdsByLabel.Keys.OrderBy(value => value, StringComparer.Ordinal))
+            {
+                recruitCompanionCombo.Items.Add(label);
+            }
+            string? selectedLabel = companionIdsByLabel.FirstOrDefault(pair =>
+                string.Equals(pair.Value, selectedId, StringComparison.OrdinalIgnoreCase)).Key;
+            if (!string.IsNullOrWhiteSpace(selectedId) && selectedLabel == null)
+            {
+                selectedLabel = $"未知夥伴（{selectedId}）";
+                recruitCompanionCombo.Items.Add(selectedLabel);
+            }
+            recruitCompanionCombo.SelectedIndex = string.IsNullOrWhiteSpace(selectedLabel)
+                ? 0
+                : recruitCompanionCombo.Items.IndexOf(selectedLabel);
+        }
+
         private static string? SelectedComboValue(ComboBox combo)
         {
             return combo.SelectedIndex <= 0 || combo.SelectedItem == null
@@ -563,6 +625,8 @@ namespace DevForge
             turnInSideStoryCombo.Enabled = needsTurnIn;
             challengeEnemyCombo.Enabled = isSide && sideQuestTypeCombo.SelectedIndex == 2;
             requiredItemCombo.Enabled = isSide && sideQuestTypeCombo.SelectedIndex == 3;
+            sideQuestCategoryCombo.Enabled = isSide;
+            recruitCompanionCombo.Enabled = isSide && sideQuestCategoryCombo.SelectedIndex == 1;
         }
 
         private void ChangeSideQuestSettings()
@@ -589,6 +653,11 @@ namespace DevForge
             string? itemLabel = SelectedComboValue(requiredItemCombo);
             current.RequiredItemId = itemLabel != null && itemIdsByLabel.TryGetValue(itemLabel, out string? itemId)
                 ? itemId
+                : "";
+            current.SideQuestCategory = sideQuestCategoryCombo.SelectedIndex == 1 ? "recruit" : "normal";
+            string? companionLabel = SelectedComboValue(recruitCompanionCombo);
+            current.RecruitCompanionId = companionLabel != null && companionIdsByLabel.TryGetValue(companionLabel, out string? companionId)
+                ? companionId
                 : "";
             MarkDirty();
         }

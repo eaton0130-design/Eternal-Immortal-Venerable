@@ -161,6 +161,7 @@ namespace AccessibleGridGame
         private readonly QuestView questView;
         private readonly SettingsView settingsView;
         private readonly BattleView battleView;
+        private readonly CompanionView companionView;
         private readonly List<UserControl> allViews;
         private UserControl? currentView;
 
@@ -189,8 +190,9 @@ namespace AccessibleGridGame
             questView = new QuestView();
             settingsView = new SettingsView();
             battleView = new BattleView();
+            companionView = new CompanionView();
 
-            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, skillsView, questView, settingsView, battleView };
+            allViews = new List<UserControl> { menuView, storyView, mapView, gameMenuView, characterView, bagView, equipmentView, skillsView, questView, settingsView, battleView, companionView };
 
             menuView.ContinueRequested += ContinueGame;
             menuView.NewGameRequested += StartNewGame;
@@ -224,6 +226,8 @@ namespace AccessibleGridGame
             equipmentView.Changed += SaveProgress;
             settingsView.BackRequested += ReturnFromSettings;
             battleView.BackRequested += ShowMenu;
+            companionView.BackRequested += ReturnToGameMenu;
+            companionView.ProgressChanged += SaveProgress;
 
             foreach (UserControl view in allViews)
             {
@@ -281,6 +285,10 @@ namespace AccessibleGridGame
             else if (currentView == battleView)
             {
                 battleView.HandleKey(e);
+            }
+            else if (currentView == companionView)
+            {
+                companionView.HandleKey(e);
             }
         }
 
@@ -419,6 +427,7 @@ namespace AccessibleGridGame
             QuestRewards.Restore(data.ClaimedQuestIds);
             PlayerInventory.Restore(data.BagUnlocked, data.EquipmentUnlocked, data.InventoryItems, data.EquippedItemId);
             PlayerSkills.Restore(data.UnlockedSkills);
+            CompanionProgress.Restore(data.RecruitedCompanionIds, data.DeployedCompanionIds);
             mapView.RestoreDefeatedEncounters(data.DefeatedEncounters);
             mapView.RestoreDefeatedNpcIds(data.DefeatedNpcIds);
             mapView.EnterMap(data.Map, data.X, data.Y, "讀取存檔。");
@@ -457,6 +466,7 @@ namespace AccessibleGridGame
             QuestRewards.Reset();
             PlayerInventory.Reset();
             PlayerSkills.Reset();
+            CompanionProgress.Reset();
             mapView.ResetProgress();
             StartStory("第一段", false);
         }
@@ -554,6 +564,11 @@ namespace AccessibleGridGame
             {
                 SwitchTo(questView);
                 questView.Activate();
+            }
+            else if (index == 6)
+            {
+                SwitchTo(companionView);
+                companionView.Activate();
             }
             else
             {

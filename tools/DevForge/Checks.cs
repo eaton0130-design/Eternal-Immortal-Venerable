@@ -87,6 +87,7 @@ namespace DevForge
 
             CheckCharacter(project, results);
             CheckBattleCatalogs(project, results);
+            CheckCompanions(project, results);
             CheckGit(project, results);
             CheckBuild(project, results);
 
@@ -1299,6 +1300,10 @@ namespace DevForge
             HashSet<string> dialogueIds = new HashSet<string>(
                 dialogues?.Keys ?? Enumerable.Empty<string>(),
                 StringComparer.Ordinal);
+            CompanionCatalogFile? companionCatalog = project.LoadCompanions(out _);
+            HashSet<string> companionIds = new HashSet<string>(
+                companionCatalog?.Companions.Select(c => c.Id.Trim()) ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
             if (!File.Exists(project.QuestPath))
             {
                 results.Add(Warning(project, "找不到 quests.json，F1 任務清單會是空的。", project.QuestPath));
@@ -1397,6 +1402,21 @@ namespace DevForge
                                     || !itemOptions.Values.Contains(requiredItemId, StringComparer.OrdinalIgnoreCase))
                                 {
                                     results.Add(Error(project, $"支線任務「{title}」的 requiredItemId「{requiredItemId}」未設定或不存在於 items.json。", project.QuestPath));
+                                }
+                            }
+
+                            string category = JsonText(quest, "sideQuestCategory");
+                            if (category.Length == 0) category = "normal";
+                            if (category != "normal" && category != "recruit")
+                            {
+                                results.Add(Error(project, $"支線任務「{title}」的 sideQuestCategory「{category}」無效（只能用 normal 或 recruit）。", project.QuestPath));
+                            }
+                            else if (category == "recruit")
+                            {
+                                string recruitId = JsonText(quest, "recruitCompanionId");
+                                if (recruitId.Length == 0 || !companionIds.Contains(recruitId))
+                                {
+                                    results.Add(Error(project, $"夥伴招募任務「{title}」的 recruitCompanionId「{recruitId}」未設定或不存在於 companions.json。", project.QuestPath));
                                 }
                             }
                         }
@@ -1637,6 +1657,41 @@ namespace DevForge
             {
                 results.Add(Error(project, "讀取 enemies.json 失敗：" + ex.Message, project.EnemiesPath));
             }
+        }
+
+        /// <summary>檢查 companions.json：空表起步不算錯誤，但 ID 不能空缺或重複。</summary>
+        private static void CheckCompanions(ForgeProject project, List<CheckResult> results)
+        {
+            if (!File.Exists(project.CompanionsPath))
+            {
+                results.Add(Info(project, "找不到 companions.json，F1 夥伴畫面會顯示空清單。", project.CompanionsPath));
+                return;
+            }
+
+            CompanionCatalogFile catalog = project.LoadCompanions(out string? error);
+            if (error != null)
+            {
+                results.Add(Error(project, error, project.CompanionsPath));
+                return;
+            }
+
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (CompanionDef companion in catalog.Companions)
+            {
+                string id = companion.Id.Trim();
+                if (id.Length == 0 || string.IsNullOrWhiteSpace(companion.Name))
+                {
+                    results.Add(Error(project, "companions.json 有夥伴缺少 id 或 name。", project.CompanionsPath));
+                    continue;
+                }
+
+                if (!ids.Add(id))
+                {
+                    results.Add(Error(project, $"companions.json 出現重複夥伴 ID：{id}。", project.CompanionsPath));
+                }
+            }
+
+            results.Add(Info(project, $"companions.json 正常：{catalog.Companions.Count} 個夥伴。", project.CompanionsPath));
         }
     }
 }

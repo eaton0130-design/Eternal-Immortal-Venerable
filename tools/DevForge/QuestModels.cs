@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,6 +18,16 @@ namespace DevForge
         public string StartAfterChapter { get; set; } = "";
         public string CompleteAfterChapter { get; set; } = "";
         public string SideQuestType { get; set; } = "talk";
+
+        /// <summary>支線類別：normal（普通支線）或 recruit（夥伴招募）；與 SideQuestType 正交。</summary>
+        public string SideQuestCategory { get; set; } = "normal";
+
+        /// <summary>夥伴招募任務結案時要招募的夥伴 ID。</summary>
+        public string RecruitCompanionId { get; set; } = "";
+
+        [JsonIgnore]
+        public bool IsRecruitQuest => string.Equals(SideQuestCategory, "recruit", StringComparison.OrdinalIgnoreCase);
+
         public string StartSideStory { get; set; } = "";
         public string TurnInSideStory { get; set; } = "";
         public string ChallengeEnemyId { get; set; } = "";
@@ -48,6 +59,8 @@ namespace DevForge
                 StartAfterChapter = StartAfterChapter,
                 CompleteAfterChapter = CompleteAfterChapter,
                 SideQuestType = SideQuestType,
+                SideQuestCategory = SideQuestCategory,
+                RecruitCompanionId = RecruitCompanionId,
                 StartSideStory = StartSideStory,
                 TurnInSideStory = TurnInSideStory,
                 ChallengeEnemyId = ChallengeEnemyId,

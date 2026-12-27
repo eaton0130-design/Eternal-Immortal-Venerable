@@ -407,7 +407,19 @@
           "sfxVolume": 1,
           "removeAfterWin": true
         }
-      ]
+      ],
+      "npcs": [
+        {
+          "x": 9,
+          "y": 1,
+          "name": "顧長淵",
+          "description": "掌門之子顧長淵",
+          "actionType": "side_quest",
+          "questId": "companion_q01"
+        }
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "凌虛峰",
@@ -635,7 +647,9 @@
           "sfxVolume": 1,
           "removeAfterWin": true
         }
-      ]
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "神秘空間",
@@ -744,7 +758,9 @@
           "unlockSkill": "kunyao_lock",
           "removeAfterWin": true
         }
-      ]
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "葉凌天的木屋",
@@ -874,7 +890,9 @@
           "sfxVolume": 1,
           "removeAfterWin": true
         }
-      ]
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "任務大殿",
@@ -1067,7 +1085,19 @@
           "sfxVolume": 1,
           "removeAfterWin": true
         }
-      ]
+      ],
+      "npcs": [
+        {
+          "x": 4,
+          "y": 4,
+          "name": "無聊的師兄",
+          "description": "一個無聊的師兄",
+          "actionType": "side_quest",
+          "questId": "niq01_battle"
+        }
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "八荒大陸常恆劍蹤附近",
@@ -2064,7 +2094,9 @@
           "sfxVolume": 1,
           "removeAfterWin": true
         }
-      ]
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "山間小路",
@@ -2124,7 +2156,9 @@
           "sfxVolume": 1,
           "removeAfterWin": true
         }
-      ]
+      ],
+      "randomEncounterRate": 0,
+      "randomEncounters": []
     },
     {
       "name": "寒冰園入口區域",
@@ -2291,6 +2325,19 @@
           "autoTrigger": true,
           "sfxVolume": 1,
           "removeAfterWin": true
+        }
+      ],
+      "randomEncounterRate": 40,
+      "randomEncounters": [
+        {
+          "enemyId": "three_eye_ice_worm",
+          "enemyIds": [
+            "three_eye_ice_worm"
+          ],
+          "weight": 1,
+          "encounterMode": "auto",
+          "encounterType": "normal",
+          "intro": ""
         }
       ]
     }

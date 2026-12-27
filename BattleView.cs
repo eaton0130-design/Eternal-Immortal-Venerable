@@ -27,6 +27,7 @@ namespace AccessibleGridGame
         private List<EnemyDef> enemies = new List<EnemyDef>();
         private EnemyDef? enemyBase;
         private EnemyDef? enemy;
+        private readonly List<CompanionBattleUnit> arenaCompanions = new List<CompanionBattleUnit>();
 
         private int playerX;
         private int playerY;
@@ -134,6 +135,7 @@ namespace AccessibleGridGame
                 battleTimer.Stop();
                 battleTimer.Dispose();
                 battleSfx.Dispose();
+                arenaCompanions.Clear();
             }
 
             base.Dispose(disposing);
@@ -239,13 +241,18 @@ namespace AccessibleGridGame
             lastMoveAt = DateTime.MinValue;
             lastEnemyMoveAt = DateTime.MinValue;
             lastStatusSpeakAt = DateTime.MinValue;
+            arenaCompanions.Clear();
+            arenaCompanions.AddRange(CompanionBattleAI.SpawnUnits(BuildCompanionBattleContext()));
             inSelect = false;
             inBattle = true;
             battleOver = false;
 
             battleTimer.Start();
             lblHint.Text = "WASD移動，Space普攻，J劍氣 K滑翔 L焚天一劍 U捆妖鎖 I飛劍 O護體，C狀態，H說明，Esc離開";
-            Say($"戰鬥開始。你是{playerBase.Name}，對手是{enemy.Name}。{BuildArenaStatus()} {BuildHelpText()}", true);
+            string allyPart = arenaCompanions.Count > 0
+                ? " " + string.Join("、", arenaCompanions.Select(c => c.Def.Name)) + " 一同出戰。"
+                : "";
+            Say($"戰鬥開始。你是{playerBase.Name}，對手是{enemy.Name}。{allyPart}{BuildArenaStatus()} {BuildHelpText()}", true);
         }
 
         private void HandleBattleKey(KeyEventArgs e)
@@ -334,6 +341,7 @@ namespace AccessibleGridGame
             inBattle = false;
             inSelect = true;
             battleOver = false;
+            arenaCompanions.Clear();
             UiSounds.Close();
             if (enemies.Count == 0)
             {
@@ -344,6 +352,24 @@ namespace AccessibleGridGame
             EnemyDef e2 = enemies[Math.Clamp(selectedEnemyIndex, 0, enemies.Count - 1)];
             lblHint.Text = "上下鍵選敵人，Enter 開始戰鬥，Esc 返回主選單";
             Say(prefix + $" 目前選擇：{e2.Name}。按 Enter 再戰，Esc 返回主選單。", true);
+        }
+
+        private CompanionBattleContext BuildCompanionBattleContext()
+        {
+            return new CompanionBattleContext
+            {
+                Width = arenaWidth,
+                Height = arenaHeight,
+                PlayerX = playerX,
+                PlayerY = playerY,
+                IsWall = (_, _) => false,
+                IsOccupied = (x, y, ignore) =>
+                    (x == playerX && y == playerY)
+                    || (enemy != null && x == enemyX && y == enemyY)
+                    || arenaCompanions.Any(c => !ReferenceEquals(c, ignore) && c.X == x && c.Y == y),
+                PlaySfx = (sfx, volume) => battleSfx.Play(sfx, volume ?? 1f),
+                Announce = message => { if (inBattle && !battleOver) Say(message, true); }
+            };
         }
 
         private void TickBattle()
@@ -369,6 +395,38 @@ namespace AccessibleGridGame
             }
 
             TickEnemyAI();
+            TickArenaCompanionAI();
+        }
+
+        /// <summary>純戰鬥模式的多夥伴 AI：各自靠近敵人、各自冷卻出手，擊敗走原本勝利流程。</summary>
+        private void TickArenaCompanionAI()
+        {
+            if (enemy == null || battleOver || arenaCompanions.Count == 0)
+            {
+                return;
+            }
+
+            EnemyDef captured = enemy;
+            var view = new CompanionEnemyView(
+                captured.Name,
+                enemyX,
+                enemyY,
+                captured.Defense,
+                captured.Hp,
+                damage =>
+                {
+                    if (battleOver || !ReferenceEquals(enemy, captured)) return;
+                    captured.Hp = Math.Max(0, captured.Hp - damage);
+                    CheckEnemyDefeat();
+                });
+
+            CompanionBattleAI.Tick(arenaCompanions, new List<CompanionEnemyView> { view }, BuildCompanionBattleContext());
+
+            if (!battleOver && ReferenceEquals(enemy, captured))
+            {
+                enemyX = view.X;
+                enemyY = view.Y;
+            }
         }
 
         private void TickEnemyAI()
@@ -423,6 +481,11 @@ namespace AccessibleGridGame
             }
 
             if (nx == playerX && ny == playerY)
+            {
+                return;
+            }
+
+            if (arenaCompanions.Any(c => c.X == nx && c.Y == ny))
             {
                 return;
             }
@@ -553,6 +616,13 @@ namespace AccessibleGridGame
                 return;
             }
 
+            CompanionBattleUnit? ally = arenaCompanions.Find(c => c.X == nx && c.Y == ny);
+            if (ally != null)
+            {
+                Say($"{ally.Def.Name}擋住去路。", true);
+                return;
+            }
+
             if (nx == playerX && ny == playerY)
             {
                 Say("已到戰場邊界。", true);
@@ -641,6 +711,11 @@ namespace AccessibleGridGame
                 }
 
                 if (enemy != null && nx == enemyX && ny == enemyY)
+                {
+                    break;
+                }
+
+                if (arenaCompanions.Any(c => c.X == nx && c.Y == ny))
                 {
                     break;
                 }
@@ -752,6 +827,7 @@ namespace AccessibleGridGame
             battleOver = true;
             inBattle = true;
             inSelect = false;
+            arenaCompanions.Clear();
 
             if (enemy == null)
             {
@@ -799,7 +875,8 @@ namespace AccessibleGridGame
 
             string guard = guardMsRemaining > 0 ? $"護體中 {guardMsRemaining / 1000.0:0.0} 秒。" : "";
             string bind = bindMsRemainingOnEnemy > 0 ? $"敵人被束縛 {bindMsRemainingOnEnemy / 1000.0:0.0} 秒。" : "";
-            return $"{playerBase.Name} HP {playerHp}/{playerMaxHp}，靈力 {playerMana}/{playerMaxMana}，位置 {playerX}，{playerY}。{enemy.Name} HP {enemy.Hp}/{Math.Max(1, enemy.MaxHp)}，位置 {enemyX}，{enemyY}，距離 {DistanceToEnemy()}，{DirectionToPlayer()}。{guard}{bind}";
+            string allyInfo = arenaCompanions.Count > 0 ? $"出戰夥伴 {arenaCompanions.Count} 名。" : "";
+            return $"{playerBase.Name} HP {playerHp}/{playerMaxHp}，靈力 {playerMana}/{playerMaxMana}，位置 {playerX}，{playerY}。{allyInfo}{enemy.Name} HP {enemy.Hp}/{Math.Max(1, enemy.MaxHp)}，位置 {enemyX}，{enemyY}，距離 {DistanceToEnemy()}，{DirectionToPlayer()}。{guard}{bind}";
         }
 
         private string DirectionToPlayer()
