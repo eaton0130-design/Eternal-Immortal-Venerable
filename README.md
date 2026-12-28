@@ -78,7 +78,8 @@ dotnet run
 - 舊版若曾把存檔放在程式旁邊，新版啟動時會嘗試自動搬移到新位置。
 - 選「新遊戲」會重置進度（並保留備份機制），不會偷偷覆蓋掉你的舊備份檔。
 - 已擊敗且設定為勝利後移除的地圖遭遇會立即寫入存檔；繼續遊戲時不會重新觸發。
-- 戰鬥音效在 `skills.json` 的 `sfx`（含 `basic_slash` 普通攻擊）與 `enemies.json` 各招式的 `sfx` 設定；留空即不播放，可在 DevForge「戰鬥音效」模組編輯。
+- 戰鬥音效在 `skills.json` 的 `sfx`（含 `basic_slash` 普通攻擊）、`enemies.json` 各招式的 `sfx`，以及 `companions.json` 各招式的 `sfx` 設定；留空即不播放，可在 DevForge「戰鬥音效」模組編輯。
+- 夥伴招式放在 `companions.json` 的 `skills` 陣列（與敵人招式同構，可有多招各自冷卻、距離、傷害與音效）；未設 `skills` 的舊檔會自動沿用單招欄位。
 
 ---
 

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace DevForge
 {
-    /// <summary>編輯玩家技能與敵方招式的音效路徑；空白路徑代表不播放。</summary>
+    /// <summary>編輯玩家技能、敵方招式與夥伴招式的音效路徑；空白路徑代表不播放。</summary>
     public sealed class BattleAudioEditorView : ForgeView
     {
         private readonly Label info;
@@ -18,6 +18,7 @@ namespace DevForge
         private readonly List<AudioEntry> entries = new List<AudioEntry>();
         private JsonObject? enemiesDocument;
         private JsonObject? skillsDocument;
+        private JsonObject? companionsDocument;
         private bool dirty;
         private bool loading;
 
@@ -26,10 +27,11 @@ namespace DevForge
             info = Ui.Label("", 54);
             FlowLayoutPanel row = Ui.Row(
                 DockStyle.Top,
-                Ui.Button("儲存 (Ctrl+S)", "儲存戰鬥音效", "把音效路徑與音量寫回 enemies.json、skills.json，存檔前會先備份", (_, _) => OnSave()),
-                Ui.Button("重新載入 (F2)", "重新載入戰鬥資料", "重新讀取 enemies.json 與 skills.json", (_, _) => OnRefresh()),
+                Ui.Button("儲存 (Ctrl+S)", "儲存戰鬥音效", "把音效路徑與音量寫回 enemies.json、skills.json、companions.json，存檔前會先備份", (_, _) => OnSave()),
+                Ui.Button("重新載入 (F2)", "重新載入戰鬥資料", "重新讀取 enemies.json、skills.json 與 companions.json", (_, _) => OnRefresh()),
                 Ui.Button("用 VS Code 開啟技能資料", "開啟 skills.json", "直接檢視或編輯完整技能資料", (_, _) => Host.OpenInVsCode(Host.Project.SkillsPath)),
-                Ui.Button("用 VS Code 開啟敵人資料", "開啟 enemies.json", "直接檢視或編輯完整敵人資料", (_, _) => Host.OpenInVsCode(Host.Project.EnemiesPath)));
+                Ui.Button("用 VS Code 開啟敵人資料", "開啟 enemies.json", "直接檢視或編輯完整敵人資料", (_, _) => Host.OpenInVsCode(Host.Project.EnemiesPath)),
+                Ui.Button("用 VS Code 開啟夥伴資料", "開啟 companions.json", "直接檢視或編輯完整夥伴資料", (_, _) => Host.OpenInVsCode(Host.Project.CompanionsPath)));
             row.Height = 62;
             row.WrapContents = true;
 
@@ -41,7 +43,7 @@ namespace DevForge
                 Font = Ui.BaseFont,
                 IntegralHeight = false,
                 AccessibleName = "戰鬥招式清單",
-                AccessibleDescription = "包含普通攻擊、玩家技能與敵人招式；上下鍵選擇要編輯的音效"
+                AccessibleDescription = "包含普通攻擊、玩家技能、敵人招式與夥伴招式；上下鍵選擇要編輯的音效"
             };
             entryList.SelectedIndexChanged += (_, _) => ShowSelectedEntry();
 
@@ -51,7 +53,7 @@ namespace DevForge
                 Location = new Point(18, 12),
                 Size = new Size(620, 52),
                 Font = Ui.BaseFont,
-                Text = "先從左側選擇一個玩家技能或敵方招式。",
+                Text = "先從左側選擇一個玩家技能、敵方招式或夥伴招式。",
                 AccessibleName = "目前選取的戰鬥招式"
             };
             editor.Controls.Add(selectedInfo);
@@ -105,7 +107,7 @@ namespace DevForge
                 Location = new Point(18, 226),
                 Size = new Size(620, 112),
                 Font = Ui.BaseFont,
-                Text = "普通攻擊就是「玩家技能」中的 basic_slash。玩家技能與敵方招式分別使用 skills.json、enemies.json。"
+                Text = "普通攻擊就是「玩家技能」中的 basic_slash。玩家技能、敵方招式與夥伴招式分別使用 skills.json、enemies.json、companions.json。"
                        + "音檔路徑可以留白，等你準備好音效再填；相對路徑以遊戲資料夾為基準。Ctrl+S 儲存，F2 重新載入。",
                 AccessibleName = "戰鬥音效編輯說明"
             };
@@ -154,7 +156,7 @@ namespace DevForge
                 return;
             }
 
-            if (!Host.Project.SaveBattleAudioCatalogs(enemiesDocument, skillsDocument, out string? error))
+            if (!Host.Project.SaveBattleAudioCatalogs(enemiesDocument, skillsDocument, companionsDocument, out string? error))
             {
                 Host.Announce("儲存戰鬥音效失敗：" + error);
                 return;
@@ -171,8 +173,8 @@ namespace DevForge
             entries.Clear();
             entryList.Items.Clear();
 
-            if (!Host.Project.LoadBattleAudioCatalogs(out enemiesDocument, out skillsDocument, out string? error)
-                || enemiesDocument == null || skillsDocument == null)
+            if (!Host.Project.LoadBattleAudioCatalogs(out enemiesDocument, out skillsDocument, out companionsDocument, out string? error)
+                || enemiesDocument == null || skillsDocument == null || companionsDocument == null)
             {
                 dirty = false;
                 loading = false;
@@ -191,7 +193,7 @@ namespace DevForge
                         entries.Add(new AudioEntry(
                             "玩家技能｜" + ReadString(skill, "name") + "（" + ReadString(skill, "id") + "）",
                             skill,
-                            false));
+                            "玩家技能"));
                     }
                 }
             }
@@ -213,8 +215,42 @@ namespace DevForge
                             entries.Add(new AudioEntry(
                                 "敵方招式｜" + enemyName + "・" + ReadString(skill, "name") + "（" + ReadString(skill, "id") + "）",
                                 skill,
-                                true));
+                                "敵方招式"));
                         }
+                    }
+                }
+            }
+
+            if (companionsDocument["companions"] is JsonArray companionList)
+            {
+                foreach (JsonNode? companionNode in companionList)
+                {
+                    if (companionNode is not JsonObject companion)
+                    {
+                        continue;
+                    }
+
+                    string companionName = ReadString(companion, "name");
+                    if (companion["skills"] is JsonArray companionSkills)
+                    {
+                        foreach (JsonNode? node in companionSkills)
+                        {
+                            if (node is JsonObject skill)
+                            {
+                                entries.Add(new AudioEntry(
+                                    "夥伴招式｜" + companionName + "・" + ReadString(skill, "name") + "（" + ReadString(skill, "id") + "）",
+                                    skill,
+                                    "夥伴招式"));
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // 舊版單招欄位：沒有 skills 陣列時仍可編輯頂層 sfx。
+                        entries.Add(new AudioEntry(
+                            "夥伴舊版出手｜" + companionName + "・" + ReadString(companion, "attackName"),
+                            companion,
+                            "夥伴招式"));
                     }
                 }
             }
@@ -231,13 +267,14 @@ namespace DevForge
             }
             else
             {
-                selectedInfo.Text = "目前沒有可編輯的玩家技能或敵方招式。";
+                selectedInfo.Text = "目前沒有可編輯的玩家技能、敵方招式或夥伴招式。";
             }
 
             loading = false;
             UpdateInfo();
             Host.SetStatus("戰鬥音效資料已載入：玩家技能 "
-                           + CountEntries(false) + " 項、敵方招式 " + CountEntries(true) + " 項。");
+                           + CountEntries("玩家技能") + " 項、敵方招式 " + CountEntries("敵方招式")
+                           + " 項、夥伴招式 " + CountEntries("夥伴招式") + " 項。");
         }
 
         private void ShowSelectedEntry()
@@ -248,8 +285,7 @@ namespace DevForge
             }
 
             loading = true;
-            string category = entry.IsEnemySkill ? "敵方招式" : "玩家技能（含普通攻擊）";
-            selectedInfo.Text = category + "：" + entry.Label;
+            selectedInfo.Text = entry.Category + "：" + entry.Label;
             selectedInfo.AccessibleName = selectedInfo.Text;
             sfxBox.Text = ReadString(entry.Node, "sfx");
             volumeBox.Value = ReadVolume(entry.Node);
@@ -295,12 +331,12 @@ namespace DevForge
             Host.Announce("已選擇戰鬥音效：" + sfxBox.Text);
         }
 
-        private int CountEntries(bool enemySkills)
+        private int CountEntries(string category)
         {
             int count = 0;
             foreach (AudioEntry entry in entries)
             {
-                if (entry.IsEnemySkill == enemySkills)
+                if (entry.Category == category)
                 {
                     count++;
                 }
@@ -318,6 +354,7 @@ namespace DevForge
         private void UpdateInfo()
         {
             info.Text = "技能資料：" + Host.Project.SkillsPath + "\n敵人資料：" + Host.Project.EnemiesPath
+                        + "\n夥伴資料：" + Host.Project.CompanionsPath
                         + (dirty ? "　＊尚未儲存" : "");
         }
 
@@ -348,16 +385,16 @@ namespace DevForge
 
         private sealed class AudioEntry
         {
-            public AudioEntry(string label, JsonObject node, bool isEnemySkill)
+            public AudioEntry(string label, JsonObject node, string category)
             {
                 Label = label;
                 Node = node;
-                IsEnemySkill = isEnemySkill;
+                Category = category;
             }
 
             public string Label { get; }
             public JsonObject Node { get; }
-            public bool IsEnemySkill { get; }
+            public string Category { get; }
 
             public override string ToString() => Label;
         }

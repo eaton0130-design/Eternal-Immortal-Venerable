@@ -1689,9 +1689,31 @@ namespace DevForge
                 {
                     results.Add(Error(project, $"companions.json 出現重複夥伴 ID：{id}。", project.CompanionsPath));
                 }
+
+                var skillIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (CompanionSkillDef skill in companion.Skills)
+                {
+                    string skillId = skill.Id.Trim();
+                    if (skillId.Length == 0 || string.IsNullOrWhiteSpace(skill.Name))
+                    {
+                        results.Add(Error(project, $"夥伴「{companion.Name}」有招式缺少 id 或 name。", project.CompanionsPath));
+                        continue;
+                    }
+
+                    if (!skillIds.Add(skillId))
+                    {
+                        results.Add(Error(project, $"夥伴「{companion.Name}」出現重複招式 ID：{skillId}。", project.CompanionsPath));
+                    }
+
+                    if (skill.Damage <= 0)
+                    {
+                        results.Add(Warning(project, $"夥伴「{companion.Name}」的招式「{skill.Name}」傷害為 0，將改用夥伴攻擊力。", project.CompanionsPath));
+                    }
+                }
             }
 
-            results.Add(Info(project, $"companions.json 正常：{catalog.Companions.Count} 個夥伴。", project.CompanionsPath));
+            int skillCount = catalog.Companions.Sum(c => c.Skills.Count);
+            results.Add(Info(project, $"companions.json 正常：{catalog.Companions.Count} 個夥伴、{skillCount} 個招式。", project.CompanionsPath));
         }
     }
 }

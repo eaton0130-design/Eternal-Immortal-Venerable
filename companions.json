@@ -13,6 +13,41 @@
       "range": 1,
       "attackIntervalMs": 1600,
       "sfx": "sounds/knife_slice.mp3",
+      "skills": [
+        {
+          "id": "normal_slash",
+          "name": "普通斬",
+          "type": "melee",
+          "damage": 20,
+          "range": 1,
+          "cooldownMs": 1600,
+          "message": "",
+          "sfx": "sounds/knife_slice.mp3",
+          "sfxVolume": 1
+        },
+        {
+          "id": "knife_qi",
+          "name": "刀氣斬",
+          "type": "ranged",
+          "damage": 26,
+          "range": 3,
+          "cooldownMs": 3200,
+          "message": "顧長淵揮出一道刀氣",
+          "sfx": "sounds/sword_qi.wav",
+          "sfxVolume": 0.9
+        },
+        {
+          "id": "run_away",
+          "name": "跑",
+          "type": "dash",
+          "damage": 0,
+          "range": 5,
+          "cooldownMs": 5000,
+          "message": "顧長淵撒腿狂奔",
+          "sfx": "sounds/knife_slice.mp3",
+          "sfxVolume": 1
+        }
+      ],
       "recruitQuestId": ""
     }
   ]

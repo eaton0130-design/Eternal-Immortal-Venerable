@@ -26,14 +26,34 @@ namespace AccessibleGridGame
         /// <summary>自動普攻距離（曼哈頓距離）。</summary>
         public int Range { get; set; } = 1;
 
-        /// <summary>兩次自動出手的間隔毫秒數。</summary>
+        /// <summary>兩次自動出手的間隔毫秒數（未設定 skills 時的舊版fallback）。</summary>
         public int AttackIntervalMs { get; set; } = 1600;
 
         public string Sfx { get; set; } = "";
         public float? SfxVolume { get; set; }
 
+        /// <summary>
+        /// 夥伴招式表；與 enemies.json 的 skills 同構，可有多招各自冷卻、距離、傷害與音效。
+        /// 留空時會由 attackName / attack / range / attackIntervalMs / sfx 自動補一招，維持舊檔相容。
+        /// </summary>
+        public List<CompanionSkillDef> Skills { get; set; } = new List<CompanionSkillDef>();
+
         /// <summary>建議綁定的招募支線任務 ID（給 F1 夥伴畫面顯示提示用）。</summary>
         public string RecruitQuestId { get; set; } = "";
+    }
+
+    /// <summary>單一夥伴招式；欄位比照 EnemySkillDef，移除不適用的魔力與前搖。</summary>
+    public sealed class CompanionSkillDef
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "出擊";
+        public string Type { get; set; } = "melee";
+        public int Damage { get; set; }
+        public int Range { get; set; }
+        public int CooldownMs { get; set; }
+        public string Message { get; set; } = "";
+        public string Sfx { get; set; } = "";
+        public float? SfxVolume { get; set; }
     }
 
     public sealed class CompanionCatalogFile
@@ -121,6 +141,7 @@ namespace AccessibleGridGame
 
         public static CompanionDef Clone(CompanionDef def)
         {
+            int baseInterval = Math.Max(400, def.AttackIntervalMs <= 0 ? 1600 : def.AttackIntervalMs);
             return new CompanionDef
             {
                 Id = def.Id,
@@ -133,11 +154,64 @@ namespace AccessibleGridGame
                 Defense = Math.Max(0, def.Defense),
                 Speed = def.Speed <= 0 ? 1 : def.Speed,
                 Range = Math.Max(1, def.Range),
-                AttackIntervalMs = Math.Max(400, def.AttackIntervalMs <= 0 ? 1600 : def.AttackIntervalMs),
+                AttackIntervalMs = baseInterval,
                 Sfx = def.Sfx ?? "",
                 SfxVolume = def.SfxVolume,
+                Skills = NormalizeSkills(def, baseInterval),
                 RecruitQuestId = def.RecruitQuestId ?? ""
             };
+        }
+
+        /// <summary>
+        /// 把招式表正規化：補預設值、沿用舊版頂層音效，沒有招式時依舊欄位生出一招。
+        /// 這樣不管是新格式的 skills 或舊格式的 attackName/sfx 都能直接交給 AI 使用。
+        /// </summary>
+        private static List<CompanionSkillDef> NormalizeSkills(CompanionDef def, int baseInterval)
+        {
+            string fallbackName = string.IsNullOrWhiteSpace(def.AttackName) ? "出擊" : def.AttackName.Trim();
+            string fallbackSfx = def.Sfx ?? "";
+            var result = new List<CompanionSkillDef>();
+            int index = 0;
+
+            foreach (CompanionSkillDef? raw in def.Skills ?? new List<CompanionSkillDef>())
+            {
+                if (raw == null)
+                {
+                    continue;
+                }
+
+                index++;
+                result.Add(new CompanionSkillDef
+                {
+                    Id = string.IsNullOrWhiteSpace(raw.Id) ? $"skill_{index}" : raw.Id.Trim(),
+                    Name = string.IsNullOrWhiteSpace(raw.Name) ? fallbackName : raw.Name.Trim(),
+                    Type = string.IsNullOrWhiteSpace(raw.Type) ? "melee" : raw.Type.Trim(),
+                    Damage = raw.Damage > 0 ? raw.Damage : Math.Max(1, def.Attack),
+                    Range = Math.Max(1, raw.Range > 0 ? raw.Range : Math.Max(1, def.Range)),
+                    CooldownMs = Math.Max(300, raw.CooldownMs > 0 ? raw.CooldownMs : baseInterval),
+                    Message = raw.Message ?? "",
+                    Sfx = string.IsNullOrWhiteSpace(raw.Sfx) ? fallbackSfx : raw.Sfx.Trim(),
+                    SfxVolume = raw.SfxVolume ?? def.SfxVolume
+                });
+            }
+
+            if (result.Count == 0)
+            {
+                result.Add(new CompanionSkillDef
+                {
+                    Id = "basic_attack",
+                    Name = fallbackName,
+                    Type = "melee",
+                    Damage = Math.Max(1, def.Attack),
+                    Range = Math.Max(1, def.Range),
+                    CooldownMs = baseInterval,
+                    Message = "",
+                    Sfx = fallbackSfx,
+                    SfxVolume = def.SfxVolume
+                });
+            }
+
+            return result;
         }
     }
 

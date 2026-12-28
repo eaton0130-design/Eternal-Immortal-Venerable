@@ -18,6 +18,8 @@ namespace AccessibleGridGame
         private readonly Label lblHint;
         private readonly System.Windows.Forms.Timer battleTimer;
         private readonly SoundEffectPlayer battleSfx = new SoundEffectPlayer();
+        // 夥伴招式音效走獨立通道，避免與玩家／敵人出招共用單一緩衝被互相洗掉。
+        private readonly SoundEffectPlayer allySfx = new SoundEffectPlayer();
         private readonly Random rng = new Random();
 
         private readonly int arenaWidth = 15;
@@ -135,6 +137,7 @@ namespace AccessibleGridGame
                 battleTimer.Stop();
                 battleTimer.Dispose();
                 battleSfx.Dispose();
+                allySfx.Dispose();
                 arenaCompanions.Clear();
             }
 
@@ -367,7 +370,7 @@ namespace AccessibleGridGame
                     (x == playerX && y == playerY)
                     || (enemy != null && x == enemyX && y == enemyY)
                     || arenaCompanions.Any(c => !ReferenceEquals(c, ignore) && c.X == x && c.Y == y),
-                PlaySfx = (sfx, volume) => battleSfx.Play(sfx, volume ?? 1f),
+                PlaySfx = (sfx, volume) => allySfx.Play(sfx, volume ?? 1f),
                 Announce = message => { if (inBattle && !battleOver) Say(message, true); }
             };
         }

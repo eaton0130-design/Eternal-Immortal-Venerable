@@ -22,6 +22,14 @@ namespace AccessibleGridGame
         public int MaxHp { get; }
         public DateTime LastMoveAt { get; set; } = DateTime.MinValue;
         public DateTime LastAttackAt { get; set; } = DateTime.MinValue;
+
+        /// <summary>每一招個別冷卻，key 為 skill.Id（大小寫不敏感）。</summary>
+        public Dictionary<string, DateTime> SkillCooldowns { get; } =
+            new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>上一招 ID；用來在可用招式間輪替，避免高傷害招把其他招永遠壓在冷氣房。</summary>
+        public string LastSkillId { get; set; } = "";
+
         public bool IsAlive => Hp > 0;
     }
 
@@ -142,15 +150,25 @@ namespace AccessibleGridGame
                 CompanionEnemyView target = FindNearest(unit, alive);
                 int dist = Math.Abs(unit.X - target.X) + Math.Abs(unit.Y - target.Y);
 
-                if (dist <= Math.Max(1, unit.Def.Range)
-                    && (now - unit.LastAttackAt).TotalMilliseconds >= unit.Def.AttackIntervalMs)
+                CompanionSkillDef? skill = PickSkill(unit, dist, now);
+                if (skill != null)
                 {
+                    string cooldownKey = unit.Def.Id + ":" + skill.Id;
+                    unit.SkillCooldowns[cooldownKey] = now.AddMilliseconds(Math.Max(300, skill.CooldownMs));
                     unit.LastAttackAt = now;
-                    int damage = CalcDamage(unit.Def.Attack, target.Defense);
+                    unit.LastSkillId = skill.Id;
+
+                    int damage = CalcDamage(skill.Damage, target.Defense);
                     target.Hp = Math.Max(0, target.Hp - damage);
                     target.OnDamage(damage);
-                    ctx.PlaySfx?.Invoke(unit.Def.Sfx, unit.Def.SfxVolume ?? 1f);
-                    SayThrottled(ctx, $"{unit.Def.Name}使出{unit.Def.AttackName}，{target.Name}受到 {damage} 點傷害。");
+
+                    // 音效與語音分開：即使 NVDA 播報被 600ms 節流，每一次出招都仍要播招式音效。
+                    ctx.PlaySfx?.Invoke(skill.Sfx, skill.SfxVolume ?? 1f);
+
+                    string prefix = string.IsNullOrWhiteSpace(skill.Message)
+                        ? $"{unit.Def.Name}使出{skill.Name}"
+                        : skill.Message;
+                    SayThrottled(ctx, $"{prefix}，{target.Name}受到 {damage} 點傷害。");
                     continue;
                 }
 
@@ -186,6 +204,50 @@ namespace AccessibleGridGame
         public static int CalcDamage(int attack, int defense)
         {
             return Math.Max(1, attack - (Math.Max(0, defense) / 2));
+        }
+
+        /// <summary>
+        /// 從射程內且冷卻結束的招式裡挑一招：優先輪替到不同招，其次挑傷害高的。
+        /// 如此 multi-skill 夥伴真的會輪流放招，而不是被單一強招獨占。
+        /// </summary>
+        private static CompanionSkillDef? PickSkill(CompanionBattleUnit unit, int dist, DateTime now)
+        {
+            var ready = new List<CompanionSkillDef>();
+            foreach (CompanionSkillDef skill in unit.Def.Skills)
+            {
+                if (dist <= Math.Max(1, skill.Range) && IsSkillReady(unit, skill, now))
+                {
+                    ready.Add(skill);
+                }
+            }
+
+            if (ready.Count == 0)
+            {
+                return null;
+            }
+
+            var candidates = ready.FindAll(s => !string.Equals(s.Id, unit.LastSkillId, StringComparison.OrdinalIgnoreCase));
+            if (candidates.Count == 0)
+            {
+                candidates = ready;
+            }
+
+            CompanionSkillDef? best = null;
+            foreach (CompanionSkillDef skill in candidates)
+            {
+                if (best == null || skill.Damage > best.Damage)
+                {
+                    best = skill;
+                }
+            }
+
+            return best;
+        }
+
+        private static bool IsSkillReady(CompanionBattleUnit unit, CompanionSkillDef skill, DateTime now)
+        {
+            string key = unit.Def.Id + ":" + skill.Id;
+            return !unit.SkillCooldowns.TryGetValue(key, out DateTime next) || now >= next;
         }
 
         private static CompanionEnemyView FindNearest(CompanionBattleUnit unit, List<CompanionEnemyView> enemies)

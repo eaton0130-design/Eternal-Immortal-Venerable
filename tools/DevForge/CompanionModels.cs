@@ -25,6 +25,9 @@ namespace DevForge
         public string Sfx { get; set; } = "";
         public float? SfxVolume { get; set; }
 
+        /// <summary>夥伴招式表；與 enemies.json 的 skills 同構，可有多招各自冷卻、傷害與音效。</summary>
+        public List<CompanionSkillDef> Skills { get; set; } = new List<CompanionSkillDef>();
+
         /// <summary>建議綁定的招募支線任務 ID（給任务編輯器下拉與健檢用）。</summary>
         public string RecruitQuestId { get; set; } = "";
 
@@ -45,11 +48,44 @@ namespace DevForge
                 AttackIntervalMs = AttackIntervalMs,
                 Sfx = Sfx,
                 SfxVolume = SfxVolume,
+                Skills = Skills.ConvertAll(s => s.Clone()),
                 RecruitQuestId = RecruitQuestId
             };
         }
 
-        public override string ToString() => $"{Name}（{Id}）";
+        public override string ToString() => $"{Name}（{Id}，{Skills.Count} 招）";
+    }
+
+    /// <summary>單一夥伴招式；欄位與遊戲的 CompanionSkillDef 對齊。</summary>
+    public sealed class CompanionSkillDef
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "出擊";
+        public string Type { get; set; } = "melee";
+        public int Damage { get; set; }
+        public int Range { get; set; }
+        public int CooldownMs { get; set; }
+        public string Message { get; set; } = "";
+        public string Sfx { get; set; } = "";
+        public float? SfxVolume { get; set; }
+
+        public CompanionSkillDef Clone()
+        {
+            return new CompanionSkillDef
+            {
+                Id = Id,
+                Name = Name,
+                Type = Type,
+                Damage = Damage,
+                Range = Range,
+                CooldownMs = CooldownMs,
+                Message = Message,
+                Sfx = Sfx,
+                SfxVolume = SfxVolume
+            };
+        }
+
+        public override string ToString() => $"{Name}（{Id}，傷害 {Damage}，距離 {Range}，冷卻 {CooldownMs}ms）";
     }
 
     public sealed class CompanionCatalogFile

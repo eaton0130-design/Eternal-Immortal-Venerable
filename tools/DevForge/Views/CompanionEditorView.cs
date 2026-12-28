@@ -14,6 +14,7 @@ namespace DevForge
     {
         private readonly Label info;
         private readonly ListBox companionList;
+        private readonly ListBox skillList;
         private readonly Label selectedInfo;
         private readonly TextBox idBox;
         private readonly TextBox nameBox;
@@ -150,7 +151,41 @@ namespace DevForge
                 Font = Ui.BaseFont,
                 ForeColor = Color.DimGray,
                 Text = "招募方式：把「夥伴招募」類別的支線任務綁定這個夥伴 ID，任務結案時就會招募他。多名夥伴可在 F1 夥伴畫面同時出戰。"
+                       + "若下方招式表有資料，會以招式表的傷害、距離、冷卻與音效為準；留空則沿用上方舊欄位。"
             });
+
+            var skillGroup = new GroupBox
+            {
+                Text = "招式（上下鍵選擇，Enter 編輯）",
+                Location = new Point(18, 500),
+                Size = new Size(650, 236),
+                Font = Ui.BaseFont,
+                AccessibleName = "夥伴招式表"
+            };
+            skillList = Ui.ListBox("夥伴招式清單", "上下鍵選擇要編輯的招式，Enter 編輯");
+            skillList.Location = new Point(12, 24);
+            skillList.Size = new Size(420, 196);
+            Ui.EnableActivateKey(skillList, EditSkill);
+            skillGroup.Controls.Add(skillList);
+
+            var addSkill = Ui.Button("新增招式", "新增夥伴招式", "為目前夥伴新增一個招式，可設定傷害、距離、冷卻與音效", (_, _) => AddSkill());
+            addSkill.Location = new Point(444, 26);
+            skillGroup.Controls.Add(addSkill);
+            var editSkill = Ui.Button("編輯招式", "編輯夥伴招式", "編輯目前選取的招式", (_, _) => EditSkill());
+            editSkill.Location = new Point(444, 74);
+            skillGroup.Controls.Add(editSkill);
+            var deleteSkill = Ui.Button("刪除招式", "刪除夥伴招式", "刪除目前選取的招式，刪除前會先詢問", (_, _) => DeleteSkill());
+            deleteSkill.Location = new Point(444, 122);
+            skillGroup.Controls.Add(deleteSkill);
+            skillGroup.Controls.Add(new Label
+            {
+                Text = "每招各自冷卻與音效，音效路徑留空不播放。",
+                Location = new Point(444, 178),
+                Size = new Size(196, 44),
+                Font = Ui.BaseFont,
+                ForeColor = Color.DimGray
+            });
+            editor.Controls.Add(skillGroup);
 
             WireText(idBox);
             WireText(nameBox);
@@ -233,6 +268,20 @@ namespace DevForge
                 Host.Announce("有重複的夥伴 ID，無法儲存。");
                 return;
             }
+            foreach (CompanionDef companion in catalog.Companions)
+            {
+                string[] skillIds = companion.Skills.Select(s => s.Id.Trim()).ToArray();
+                if (skillIds.Any(string.IsNullOrWhiteSpace))
+                {
+                    Host.Announce($"夥伴「{companion.Name}」有招式沒有填 ID，無法儲存。");
+                    return;
+                }
+                if (skillIds.GroupBy(id => id, StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+                {
+                    Host.Announce($"夥伴「{companion.Name}」有重複的招式 ID，無法儲存。");
+                    return;
+                }
+            }
 
             if (!Host.Project.SaveCompanions(catalog, out string? error))
             {
@@ -255,6 +304,7 @@ namespace DevForge
                 loading = false;
                 selectedInfo.Text = error;
                 companionList.Items.Clear();
+                skillList.Items.Clear();
                 UpdateInfo();
                 Host.Announce(error);
                 return;
@@ -300,6 +350,7 @@ namespace DevForge
             rangeBox.Value = 1;
             intervalBox.Value = 1600;
             volumeBox.Value = 1m;
+            skillList.Items.Clear();
         }
 
         private void ShowSelectedCompanion()
@@ -332,9 +383,10 @@ namespace DevForge
             rangeBox.Value = Math.Clamp(companion.Range, 1, 20);
             intervalBox.Value = Math.Clamp(companion.AttackIntervalMs, 400, 60000);
             volumeBox.Value = Math.Clamp((decimal)(companion.SfxVolume ?? 1f), 0m, 1m);
+            RefreshSkillList(companion);
 
             loading = false;
-            Host.Announce($"選取夥伴 {companion.Name}，最大 HP {companion.MaxHp}，攻擊 {companion.Attack}。");
+            Host.Announce($"選取夥伴 {companion.Name}，最大 HP {companion.MaxHp}，攻擊 {companion.Attack}，{companion.Skills.Count} 個招式。");
         }
 
         private void AddCompanion()
@@ -387,7 +439,7 @@ namespace DevForge
             catalog.Companions.Add(copy);
             RefreshCompanionList(copy);
             MarkDirty();
-            Host.Announce($"已複製成 {id}。記得按 Ctrl S 儲存。");
+            Host.Announce($"已複製成 {id}，包含 {copy.Skills.Count} 個招式。記得按 Ctrl S 儲存。");
         }
 
         private void DeleteCompanion()
@@ -437,6 +489,108 @@ namespace DevForge
             {
                 ShowSelectedCompanion();
             }
+        }
+
+        private void RefreshSkillList(CompanionDef? companion)
+        {
+            skillList.Items.Clear();
+            if (companion == null)
+            {
+                return;
+            }
+
+            foreach (CompanionSkillDef skill in companion.Skills)
+            {
+                skillList.Items.Add(skill);
+            }
+            if (skillList.Items.Count > 0)
+            {
+                skillList.SelectedIndex = 0;
+            }
+        }
+
+        private void AddSkill()
+        {
+            if (current == null)
+            {
+                Host.Announce("先選一個夥伴再新增招式。");
+                return;
+            }
+
+            var seed = new CompanionSkillDef
+            {
+                Id = "new_skill",
+                Name = "新招式",
+                Type = "melee",
+                Damage = Math.Max(1, current.Attack),
+                Range = Math.Max(1, current.Range),
+                CooldownMs = Math.Max(300, current.AttackIntervalMs),
+                Sfx = current.Sfx,
+                SfxVolume = current.SfxVolume
+            };
+            CompanionSkillDef? edited = CompanionSkillEditDialog.Edit(this, Host.Project, seed, true);
+            if (edited == null)
+            {
+                return;
+            }
+
+            if (current.Skills.Any(s => string.Equals(s.Id, edited.Id, StringComparison.OrdinalIgnoreCase)))
+            {
+                Host.Announce($"招式 ID「{edited.Id}」重複了。");
+                return;
+            }
+
+            current.Skills.Add(edited);
+            skillList.Items.Add(edited);
+            skillList.SelectedItem = edited;
+            MarkDirty();
+            Host.Announce($"已新增招式 {edited.Name}。記得按 Ctrl S 儲存。");
+        }
+
+        private void EditSkill()
+        {
+            if (current == null || skillList.SelectedItem is not CompanionSkillDef selected)
+            {
+                Host.Announce("先選一個招式再編輯。");
+                return;
+            }
+
+            CompanionSkillDef? edited = CompanionSkillEditDialog.Edit(this, Host.Project, selected, false);
+            if (edited == null)
+            {
+                return;
+            }
+
+            int index = current.Skills.IndexOf(selected);
+            current.Skills[index] = edited;
+            skillList.Items[index] = edited;
+            skillList.SelectedIndex = index;
+            MarkDirty();
+            Host.Announce($"已修改招式 {edited.Name}。記得按 Ctrl S 儲存。");
+        }
+
+        private void DeleteSkill()
+        {
+            if (current == null || skillList.SelectedItem is not CompanionSkillDef selected)
+            {
+                Host.Announce("先選一個招式再刪除。");
+                return;
+            }
+
+            if (!Ui.Confirm(this, "刪除招式", $"確定要從 {current.Name} 刪除招式「{selected.Name}」嗎？"))
+            {
+                return;
+            }
+
+            int index = current.Skills.IndexOf(selected);
+            current.Skills.RemoveAt(index);
+            skillList.Items.RemoveAt(index);
+            if (skillList.Items.Count > 0)
+            {
+                skillList.SelectedIndex = Math.Min(index, skillList.Items.Count - 1);
+            }
+            MarkDirty();
+            Host.Announce($"已刪除招式 {selected.Name}，還沒存檔。");
         }
 
         private void WireText(TextBox box)

@@ -351,6 +351,9 @@ namespace DevForge
                 case Keys.S when (modifiers & Keys.Control) != 0:
                     currentView?.OnSave();
                     return true;
+                case Keys.U when (modifiers & Keys.Control) != 0:
+                    ShowUnsavedModules();
+                    return true;
                 case Keys.B when (modifiers & Keys.Control) != 0:
                     ActivateModule(5);
                     buildView.BuildOnly();
@@ -381,6 +384,27 @@ namespace DevForge
             }
 
             Announce("找不到 devforge help 說明檔。請確認專案根目錄有 devforge help 資料夾。");
+        }
+
+        private void ShowUnsavedModules()
+        {
+            var dirty = new List<string>();
+            for (int i = 0; i < views.Count; i++)
+            {
+                if (views[i].HasUnsavedChanges)
+                {
+                    dirty.Add($"{i + 1} {views[i].ModuleName}");
+                }
+            }
+
+            if (dirty.Count == 0)
+            {
+                Announce("目前沒有未儲存的模組，全部都很乖。");
+                return;
+            }
+
+            string list = string.Join("、", dirty);
+            Announce($"有 {dirty.Count} 個模組尚未儲存：{list}。按 Ctrl+S 可儲存目前模組。");
         }
 
         public void Announce(string message)

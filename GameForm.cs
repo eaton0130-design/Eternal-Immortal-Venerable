@@ -228,6 +228,8 @@ namespace AccessibleGridGame
         private readonly SoundEffectPlayer footsteps = new SoundEffectPlayer();
         private readonly SoundEffectPlayer eventSfx = new SoundEffectPlayer();
         private readonly SoundEffectPlayer battleSfx = new SoundEffectPlayer();
+        // 夥伴招式音效走獨立通道，避免與玩家／敵人出招共用單一緩衝被互相洗掉。
+        private readonly SoundEffectPlayer allySfx = new SoundEffectPlayer();
         private readonly Label lblStatus;
         private readonly Label lblHint;
         private readonly System.Windows.Forms.Timer battleTimer;
@@ -891,7 +893,7 @@ private static bool IsAutoEncounter(MapEvent ev)
                     (x == playerX && y == playerY)
                     || GetEnemyAt(x, y) != null
                     || battleCompanions.Any(c => !ReferenceEquals(c, ignore) && c.X == x && c.Y == y),
-                PlaySfx = (sfx, volume) => battleSfx.Play(sfx, volume ?? 1f),
+                PlaySfx = (sfx, volume) => allySfx.Play(sfx, volume ?? 1f),
                 Announce = message => { if (inBattle) Say(message, true); }
             };
         }
@@ -1716,6 +1718,7 @@ private static bool IsAutoEncounter(MapEvent ev)
                 footsteps.Dispose();
                 eventSfx.Dispose();
                 battleSfx.Dispose();
+                allySfx.Dispose();
             }
 
             base.Dispose(disposing);

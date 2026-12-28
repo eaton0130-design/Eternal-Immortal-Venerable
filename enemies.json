@@ -25,18 +25,6 @@
           "telegraphMs": 0,
           "message": "火柴骷髏撲上來狠狠一爪！",
           "sfx": "sounds/claw attack.mp3"
-        },
-        {
-          "id": "ghost_fire",
-          "name": "鬼火",
-          "type": "ranged",
-          "damage": 16,
-          "manaCost": 0,
-          "cooldownMs": 3200,
-          "range": 3,
-          "telegraphMs": 0,
-          "message": "火柴骷髏眼窩燃起鬼火，猛地撲來！",
-          "sfx": ""
         }
       ]
     },

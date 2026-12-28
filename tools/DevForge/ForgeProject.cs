@@ -622,10 +622,11 @@ namespace DevForge
 
         // ---------- 戰鬥音效 ----------
 
-        public bool LoadBattleAudioCatalogs(out JsonObject? enemies, out JsonObject? skills, out string? error)
+        public bool LoadBattleAudioCatalogs(out JsonObject? enemies, out JsonObject? skills, out JsonObject? companions, out string? error)
         {
             enemies = null;
             skills = null;
+            companions = null;
             error = null;
 
             try
@@ -638,9 +639,12 @@ namespace DevForge
 
                 enemies = JsonNode.Parse(File.ReadAllText(EnemiesPath)) as JsonObject;
                 skills = JsonNode.Parse(File.ReadAllText(SkillsPath)) as JsonObject;
-                if (enemies == null || skills == null)
+                companions = File.Exists(CompanionsPath)
+                    ? JsonNode.Parse(File.ReadAllText(CompanionsPath)) as JsonObject
+                    : new JsonObject();
+                if (enemies == null || skills == null || companions == null)
                 {
-                    error = "敵人與技能資料最外層都必須是 JSON 物件。";
+                    error = "敵人、技能與夥伴資料最外層都必須是 JSON 物件。";
                     return false;
                 }
 
@@ -653,11 +657,12 @@ namespace DevForge
             }
         }
 
-        public bool SaveBattleAudioCatalogs(JsonObject enemies, JsonObject skills, out string? error)
+        public bool SaveBattleAudioCatalogs(JsonObject enemies, JsonObject skills, JsonObject? companions, out string? error)
         {
             error = null;
             string enemiesTemp = EnemiesPath + ".tmp";
             string skillsTemp = SkillsPath + ".tmp";
+            string companionsTemp = CompanionsPath + ".tmp";
 
             try
             {
@@ -669,6 +674,13 @@ namespace DevForge
                 File.WriteAllText(skillsTemp, skillsJson, new UTF8Encoding(false));
                 File.Move(enemiesTemp, EnemiesPath, true);
                 File.Move(skillsTemp, SkillsPath, true);
+                if (companions != null)
+                {
+                    Backup(CompanionsPath);
+                    string companionsJson = companions.ToJsonString(MapOptions).Replace("\n", "\r\n") + "\r\n";
+                    File.WriteAllText(companionsTemp, companionsJson, new UTF8Encoding(false));
+                    File.Move(companionsTemp, CompanionsPath, true);
+                }
                 return true;
             }
             catch (Exception ex)
@@ -676,6 +688,7 @@ namespace DevForge
                 error = ex.Message;
                 TryDelete(enemiesTemp);
                 TryDelete(skillsTemp);
+                TryDelete(companionsTemp);
                 return false;
             }
         }
