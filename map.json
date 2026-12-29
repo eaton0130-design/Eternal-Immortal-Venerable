@@ -2149,7 +2149,7 @@
           "hint": "按enter進入寒冰園",
           "teleport": {
             "map": "寒冰園入口區域",
-            "x": 1,
+            "x": 2,
             "y": 1,
             "announcement": "你踏入寒冰園"
           },

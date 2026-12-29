@@ -1135,6 +1135,13 @@ private static bool IsAutoEncounter(MapEvent ev)
             playerX = nx;
             playerY = ny;
             battleLastMoveAt = now;
+
+            // 戰鬥走位也用地圖自己的腳步聲，走既有 footsteps 通道，不跟 battleSfx/allySfx 搶。
+            if (GameSettings.FootstepEnabled)
+            {
+                footsteps.Play(map.Footstep);
+            }
+
             ProgressChanged?.Invoke();
             if ((now - battleLastStatusSpeakAt).TotalMilliseconds > 900)
             {
